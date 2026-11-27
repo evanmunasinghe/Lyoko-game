@@ -1,0 +1,92 @@
+import { create } from 'zustand'
+
+// Only low-frequency UI state lives here. Per-frame data (positions,
+// velocities, timers) lives in game/runtime.ts; the player loop pushes a
+// throttled snapshot here (~10Hz) via syncHud, and only if something changed.
+
+export type Phase = 'menu' | 'playing' | 'paused' | 'gameover'
+export type Quality = 'high' | 'low'
+export type AbilityId = 'katana' | 'sprint' | 'triplicate'
+
+export interface AbilityHud {
+  active: boolean
+  cooldown: number // 0..1 fraction remaining
+  label: string
+}
+
+export interface HudSync {
+  energy: number
+  sprinting: boolean
+  abilities: Record<AbilityId, AbilityHud>
+}
+
+interface Mission {
+  title: string
+  objective: string
+  complete: boolean
+}
+
+interface GameState extends HudSync {
+  phase: Phase
+  quality: Quality
+  runId: number // bump to remount the world/player on restart
+  health: number
+  maxHealth: number
+  maxEnergy: number
+  kills: number
+  hitAt: number // timestamp of last damage taken, drives the HUD flash
+  sector: string
+  mission: Mission
+  setPhase: (phase: Phase) => void
+  toggleQuality: () => void
+  completeMission: () => void
+  damage: (amount: number) => void
+  addKill: () => void
+  syncHud: (hud: HudSync) => void
+  restart: () => void
+}
+
+const firstMission = (): Mission => ({
+  title: 'Signal Trace',
+  objective: 'Reach the Core Spire at the heart of the Digital Forest',
+  complete: false,
+})
+
+const ready = (): AbilityHud => ({ active: false, cooldown: 0, label: 'READY' })
+const freshRun = () => ({
+  health: 100,
+  energy: 100,
+  kills: 0,
+  hitAt: 0,
+  sprinting: false,
+  abilities: { katana: ready(), sprint: ready(), triplicate: ready() },
+  mission: firstMission(),
+})
+
+export const useGameStore = create<GameState>()((set, get) => ({
+  phase: 'menu',
+  quality: 'high',
+  runId: 0,
+  maxHealth: 100,
+  maxEnergy: 100,
+  sector: 'Digital Forest',
+  ...freshRun(),
+
+  setPhase: (phase) => set({ phase }),
+  toggleQuality: () => set((s) => ({ quality: s.quality === 'high' ? 'low' : 'high' })),
+  completeMission: () =>
+    set((s) => ({ mission: { ...s.mission, objective: 'Core Spire reached. Sector secured.', complete: true } })),
+  damage: (amount) =>
+    set((s) => {
+      if (s.phase !== 'playing') return s
+      const health = Math.max(0, s.health - amount)
+      return { health, hitAt: performance.now(), phase: health === 0 ? 'gameover' : s.phase }
+    }),
+  addKill: () => set((s) => ({ kills: s.kills + 1 })),
+  syncHud: (hud) => {
+    const s = get()
+    const same = s.energy === hud.energy && s.sprinting === hud.sprinting && JSON.stringify(s.abilities) === JSON.stringify(hud.abilities)
+    if (!same) set(hud)
+  },
+  restart: () => set((s) => ({ ...freshRun(), runId: s.runId + 1, phase: 'playing' })),
+}))

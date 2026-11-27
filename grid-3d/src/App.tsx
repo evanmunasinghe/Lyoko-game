@@ -1,0 +1,57 @@
+import { Suspense } from 'react'
+import { Canvas } from '@react-three/fiber'
+import { Physics } from '@react-three/rapier'
+import { useGameStore } from './store/gameStore'
+import { lockPointer, usePointerLockPause } from './input/pointerLock'
+import { World } from './world/World'
+import { CAMERA } from './game/config'
+import { Player } from './game/Player'
+import { Clones } from './game/Clones'
+import { Enemies } from './game/Enemies'
+import { Particles } from './world/Particles'
+import { HUD } from './ui/HUD'
+import { GameOverMenu, MainMenu, PauseMenu } from './ui/Menus'
+
+// Dev-only: append ?shot to the URL to hide menus/HUD for clean screenshots.
+const SCREENSHOT_MODE = import.meta.env.DEV && new URLSearchParams(location.search).has('shot')
+
+export default function App() {
+  const phase = useGameStore((s) => s.phase)
+  const runId = useGameStore((s) => s.runId)
+  const quality = useGameStore((s) => s.quality)
+  usePointerLockPause()
+
+  // Clicking the canvas mid-game re-grabs the mouse (e.g. if a lock request was refused).
+  const onCanvasClick = () => {
+    if (useGameStore.getState().phase === 'playing' && !document.pointerLockElement) lockPointer()
+  }
+
+  return (
+    <div className="app">
+      <Canvas
+        dpr={quality === 'high' ? [1, 1.5] : 1}
+        camera={{ fov: CAMERA.fov, near: 0.1, far: 400, position: [0, 4, 16] }}
+        // Antialiasing is done by the effect composer's multisampling instead.
+        gl={{ antialias: false, powerPreference: 'high-performance', toneMappingExposure: 1.1 }}
+        onClick={onCanvasClick}
+      >
+        {/* Rapier loads WASM asynchronously, hence Suspense. */}
+        <Suspense fallback={null}>
+          <Physics paused={phase !== 'playing'}>
+            <World />
+            {/* key remounts the player on restart, resetting all its refs. */}
+            <Player key={runId} />
+            <Clones key={`c${runId}`} />
+            <Enemies key={`e${runId}`} />
+            <Particles />
+          </Physics>
+        </Suspense>
+      </Canvas>
+
+      {!SCREENSHOT_MODE && phase !== 'menu' && <HUD />}
+      {!SCREENSHOT_MODE && phase === 'menu' && <MainMenu />}
+      {!SCREENSHOT_MODE && phase === 'paused' && <PauseMenu />}
+      {!SCREENSHOT_MODE && phase === 'gameover' && <GameOverMenu />}
+    </div>
+  )
+}

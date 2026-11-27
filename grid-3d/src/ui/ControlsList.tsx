@@ -1,0 +1,19 @@
+const CONTROLS: [string, string][] = [
+  ['W A S D', 'Move'],
+  ['Space', 'Jump'],
+  ['Mouse', 'Rotate camera'],
+  ['Left click', 'Katana attack'],
+  ['Shift', 'Supersprint (toggle)'],
+  ['Q', 'Triplicate'],
+  ['Esc', 'Release mouse / pause'],
+]
+
+export function ControlsList() {
+  return (
+    <ul className="controls">
+      {CONTROLS.map(([key, action]) => (
+        <li key={key}><kbd>{key}</kbd><span>{action}</span></li>
+      ))}
+    </ul>
+  )
+}
