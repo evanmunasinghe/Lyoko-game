@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGameStore } from '../store/gameStore'
 import { ENEMY, SPAWN, TOWER } from './config'
 import { runtime, type EnemyState } from './runtime'
 import { burst, FX_COLORS } from './fx'
 import { seeded } from '../world/random'
-import { hdr } from '../world/glow'
+import { hdr, radialTexture } from '../world/glow'
 
 function makeEnemies(): EnemyState[] {
   const rand = seeded(99)
@@ -23,10 +24,57 @@ function makeEnemies(): EnemyState[] {
   return list
 }
 
-const shellColor = hdr('#ff5a3c', 2.6)
-const eyeColor = hdr('#ffd0a0', 5)
 const flashColor = hdr('#ffffff', 6)
 const coreEmissive = new THREE.Color('#ff2a3a')
+
+/** One merged geometry for a ring of parts, so each part type costs one draw call per drone. */
+function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const g = mergeGeometries(parts)
+  parts.forEach((p) => p.dispose())
+  return g
+}
+
+/** Shared geometry + materials for every drone (only the body material is per-drone, for hit flashes). */
+function droneLook() {
+  // Virus-capsid spikes: one per icosahedron vertex, pointing outward.
+  const dirs: THREE.Vector3[] = []
+  const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed().getAttribute('position')
+  for (let i = 0; i < ico.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(ico, i).normalize()
+    if (!dirs.some((d) => d.distanceTo(v) < 0.01)) dirs.push(v)
+  }
+  const up = new THREE.Vector3(0, 1, 0)
+  const along = (g: THREE.BufferGeometry, dir: THREE.Vector3, dist: number) =>
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir)).translate(dir.x * dist, dir.y * dist, dir.z * dist)
+
+  const stalks = merged(dirs.map((d) => along(new THREE.CylinderGeometry(0.025, 0.06, 0.3, 6), d, 0.62)))
+  const tips = merged(dirs.map((d) => along(new THREE.SphereGeometry(0.055, 8, 6), d, 0.8)))
+  const shards = merged([0, 1, 2].map((k) => {
+    const a = (k * Math.PI * 2) / 3
+    return new THREE.OctahedronGeometry(0.06, 0).scale(1, 2, 1).translate(Math.cos(a) * 1.15, 0, Math.sin(a) * 1.15)
+  }))
+
+  return {
+    body: new THREE.SphereGeometry(0.5, 32, 20),
+    ring: new THREE.TorusGeometry(0.56, 0.035, 8, 48),
+    lens: new THREE.SphereGeometry(0.19, 20, 14),
+    iris: new THREE.CircleGeometry(0.11, 20),
+    stalks, tips, shards,
+    plane: new THREE.PlaneGeometry(1, 1),
+    metal: new THREE.MeshStandardMaterial({ color: '#2a2f36', metalness: 0.9, roughness: 0.35 }),
+    glow: new THREE.MeshBasicMaterial({ color: hdr('#ff4a2a', 1.8), toneMapped: false }),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#160304', metalness: 0, roughness: 0.05, clearcoat: 1, transparent: true, opacity: 0.55 }),
+    irisMat: new THREE.MeshBasicMaterial({ color: hdr('#ffb070', 6), toneMapped: false }),
+    halo: new THREE.SpriteMaterial({
+      map: radialTexture('rgba(255,70,40,0.2)', 'rgba(255,40,20,0)'),
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
+    }),
+    groundGlow: new THREE.MeshBasicMaterial({
+      map: radialTexture('rgba(255,60,30,0.35)', 'rgba(255,40,20,0)'),
+      blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false,
+    }),
+  }
+}
 
 /**
  * Virus drones: hover toward the player inside ENEMY.aggro, deal contact damage,
@@ -36,8 +84,10 @@ const coreEmissive = new THREE.Color('#ff2a3a')
 export function Enemies() {
   const enemies = useMemo(makeEnemies, [])
   const groups = useRef<(THREE.Group | null)[]>([])
+  const look = useMemo(droneLook, [])
+  // Armored body: dark metal plates with a red glow pulsing through.
   const coreMats = useMemo(
-    () => enemies.map(() => new THREE.MeshStandardMaterial({ color: '#2a0508', metalness: 0.6, roughness: 0.3, emissive: coreEmissive, emissiveIntensity: 0.5 })),
+    () => enemies.map(() => new THREE.MeshStandardMaterial({ color: '#1a1d22', metalness: 0.85, roughness: 0.3, emissive: coreEmissive, emissiveIntensity: 0 })),
     [enemies],
   )
 
@@ -97,14 +147,16 @@ export function Enemies() {
 
       g.visible = e.alive
       g.position.copy(e.pos)
-      const shell = g.children[1]
-      shell.rotation.x = t * 1.3 + e.id
-      shell.rotation.z = t * 0.9
-      g.children[3].rotation.y = t * 2.5 // orbiting shards
+      // children: [body+eye, spikes, ring, shards, halo, ground glow]
+      const [, spikes, ring, shards, , ground] = g.children
+      spikes.rotation.set(t * 0.4 + e.id, t * 0.6, 0)
+      ring.rotation.set(Math.PI / 2 + Math.sin(t * 1.7 + e.id) * 0.35, 0, t * 2)
+      shards.rotation.y = t * 2.5
+      ground.position.y = 0.03 - e.pos.y // stays on the floor while the drone bobs
       const flashing = e.flash > 0
       coreMats[i].emissive.copy(flashing ? flashColor : coreEmissive)
-      coreMats[i].emissiveIntensity = flashing ? 1 : 0.5 + Math.sin(t * 6 + e.id) * 0.3
-      g.scale.setScalar(flashing ? 1.25 : 1)
+      coreMats[i].emissiveIntensity = flashing ? 1 : (Math.sin(t * 6 + e.id) * 0.5 + 0.5) * 0.03 // faint heartbeat; dark metal shows even a little
+      g.scale.setScalar(flashing ? 1.2 : 1)
     })
   })
 
@@ -112,24 +164,20 @@ export function Enemies() {
     <>
       {enemies.map((e, i) => (
         <group key={e.id} ref={(el) => { groups.current[i] = el }}>
-          {/* children order matters: [core, shell, eye, shards] */}
-          <mesh material={coreMats[i]}><octahedronGeometry args={[0.38, 0]} /></mesh>
-          <mesh>
-            <icosahedronGeometry args={[0.62, 0]} />
-            <meshBasicMaterial color={shellColor} wireframe toneMapped={false} />
-          </mesh>
-          <mesh position={[0, 0, 0.32]}>
-            <sphereGeometry args={[0.11, 12, 8]} />
-            <meshBasicMaterial color={eyeColor} toneMapped={false} />
-          </mesh>
+          {/* children order matters, see useFrame: [body+eye, spikes, ring, shards, halo, ground glow] */}
           <group>
-            {[0, 1, 2].map((k) => (
-              <mesh key={k} position={[Math.cos((k * Math.PI * 2) / 3) * 0.9, 0, Math.sin((k * Math.PI * 2) / 3) * 0.9]}>
-                <tetrahedronGeometry args={[0.1, 0]} />
-                <meshBasicMaterial color={shellColor} toneMapped={false} />
-              </mesh>
-            ))}
+            <mesh geometry={look.body} material={coreMats[i]} />
+            <mesh geometry={look.lens} material={look.glass} position={[0, 0, 0.4]} />
+            <mesh geometry={look.iris} material={look.irisMat} position={[0, 0, 0.5]} />
           </group>
+          <group>
+            <mesh geometry={look.stalks} material={look.metal} />
+            <mesh geometry={look.tips} material={look.glow} />
+          </group>
+          <mesh geometry={look.ring} material={look.glow} />
+          <mesh geometry={look.shards} material={look.glow} />
+          <sprite material={look.halo} scale={2.2} />
+          <mesh geometry={look.plane} material={look.groundGlow} rotation-x={-Math.PI / 2} scale={3} />
         </group>
       ))}
     </>
