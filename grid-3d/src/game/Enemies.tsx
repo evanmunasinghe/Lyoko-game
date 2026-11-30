@@ -4,8 +4,8 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGameStore } from '../store/gameStore'
 import { ENEMY, SPAWN, TOWER } from './config'
-import { runtime, type EnemyState } from './runtime'
-import { burst, FX_COLORS } from './fx'
+import { gameDt, runtime, type EnemyState } from './runtime'
+import { burst, emit, FX_COLORS } from './fx'
 import { seeded } from '../world/random'
 import { hdr, radialTexture } from '../world/glow'
 
@@ -18,7 +18,8 @@ function makeEnemies(): EnemyState[] {
     const home = new THREE.Vector3(x, ENEMY.hover, z)
     list.push({
       id: list.length, home, pos: home.clone(), knock: new THREE.Vector3(),
-      hp: ENEMY.hp, alive: true, respawnIn: 0, flash: 0, touchCD: 0, lastSwing: [-1, -1, -1],
+      hp: ENEMY.hp, alive: true, respawnIn: 0, flash: 0, lastSwing: [-1, -1, -1],
+      stun: 0, mode: 'move', modeT: 0, attackCD: 0, dashDir: new THREE.Vector3(), dashHit: false,
     })
   }
   return list
@@ -76,6 +77,69 @@ function droneLook() {
   }
 }
 
+const toPlayer = new THREE.Vector3()
+const trail = new THREE.Vector3()
+
+/**
+ * Drone AI. Chase within aggro; near the player, stop and wind up (telegraph),
+ * then charge in a straight line. Only the charge deals damage, so a well-timed
+ * dodge or sidestep beats it. Hits stagger the drone and cancel its charge.
+ */
+function think(e: EnemyState, p: THREE.Vector3, dt: number) {
+  e.attackCD = Math.max(0, e.attackCD - dt)
+  if (e.stun > 0) { e.stun -= dt; return }
+
+  toPlayer.set(p.x - e.pos.x, 0, p.z - e.pos.z)
+  const d = toPlayer.length()
+  e.modeT -= dt
+
+  switch (e.mode) {
+    case 'move': {
+      const chasing = d < ENEMY.aggro
+      const tx = chasing ? p.x : e.home.x
+      const tz = chasing ? p.z : e.home.z
+      const mx = tx - e.pos.x
+      const mz = tz - e.pos.z
+      const md = Math.hypot(mx, mz)
+      // Keep a little distance instead of overlapping the player.
+      if (md > (chasing ? 2 : 0.8)) {
+        const s = (chasing ? ENEMY.speed : 1.5) * dt / md
+        e.pos.x += mx * s
+        e.pos.z += mz * s
+      }
+      if (chasing && d < ENEMY.attackRange && e.attackCD === 0) { e.mode = 'windup'; e.modeT = ENEMY.windup }
+      break
+    }
+    case 'windup':
+      // Pull back while charging up.
+      if (d > 0.01) e.pos.addScaledVector(toPlayer, (-1.2 * dt) / d)
+      if (e.modeT <= 0) {
+        e.mode = 'dash'
+        e.modeT = ENEMY.dashTime
+        e.dashHit = false
+        e.dashDir.copy(toPlayer).normalize() // locked in: sidestepping works
+      }
+      break
+    case 'dash': {
+      e.pos.addScaledVector(e.dashDir, ENEMY.dashSpeed * dt)
+      emit(e.pos, trail.copy(e.dashDir).multiplyScalar(-2), 0.3, FX_COLORS.virus, 0.1, 3)
+      const pl = runtime.player
+      if (!e.dashHit && d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && pl.invuln === 0) {
+        e.dashHit = true
+        pl.invuln = ENEMY.hurtInvuln
+        pl.knock.copy(e.dashDir).multiplyScalar(ENEMY.playerKnock)
+        runtime.shake = Math.max(runtime.shake, 0.5)
+        useGameStore.getState().damage(ENEMY.damage)
+      }
+      if (e.modeT <= 0) { e.mode = 'recover'; e.modeT = ENEMY.recover }
+      break
+    }
+    case 'recover':
+      if (e.modeT <= 0) { e.mode = 'move'; e.attackCD = ENEMY.attackCooldown }
+      break
+  }
+}
+
 /**
  * Virus drones: hover toward the player inside ENEMY.aggro, deal contact damage,
  * take katana hits with knockback, and respawn at home after dying.
@@ -96,8 +160,9 @@ export function Enemies() {
     return () => { runtime.enemies = [] }
   }, [enemies])
 
-  useFrame(({ clock }, dt) => {
+  useFrame(({ clock }, realDt) => {
     const playing = useGameStore.getState().phase === 'playing'
+    const dt = gameDt(realDt)
     const t = clock.elapsedTime
     const p = runtime.player.pos
 
@@ -105,7 +170,7 @@ export function Enemies() {
       const g = groups.current[i]
       if (!g) return
 
-      if (playing) {
+      if (playing && dt > 0) {
         if (!e.alive) {
           e.respawnIn -= dt
           if (e.respawnIn <= 0) {
@@ -113,35 +178,18 @@ export function Enemies() {
             e.hp = ENEMY.hp
             e.pos.copy(e.home)
             e.knock.set(0, 0, 0)
+            e.mode = 'move'
             burst(e.pos, FX_COLORS.virus, 20, 4)
           }
         } else {
-          const dx = p.x - e.pos.x
-          const dz = p.z - e.pos.z
-          const d = Math.hypot(dx, dz)
-          const chasing = d < ENEMY.aggro
-          const tx = chasing ? p.x : e.home.x
-          const tz = chasing ? p.z : e.home.z
-          const mx = tx - e.pos.x
-          const mz = tz - e.pos.z
-          const md = Math.hypot(mx, mz)
-          if (md > 0.8) {
-            const s = (chasing ? ENEMY.speed : 1.5) * dt / md
-            e.pos.x += mx * s
-            e.pos.z += mz * s
-          }
+          think(e, p, dt)
           e.pos.addScaledVector(e.knock, dt)
           e.knock.multiplyScalar(Math.exp(-6 * dt))
-          e.pos.y = ENEMY.hover + Math.sin(t * 2 + e.id) * 0.25
-
+          // Hover bob; a charging drone drops to the player's height.
+          const bob = e.mode === 'dash' ? 0 : Math.sin(t * 2 + e.id) * 0.25
+          e.pos.y = THREE.MathUtils.damp(e.pos.y, ENEMY.hover + bob, 10, dt)
           e.flash = Math.max(0, e.flash - dt)
-          e.touchCD = Math.max(0, e.touchCD - dt)
-          if (d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && e.touchCD === 0) {
-            e.touchCD = ENEMY.touchCooldown
-            e.knock.set(-dx / (d || 1) * 7, 0, -dz / (d || 1) * 7)
-            useGameStore.getState().damage(ENEMY.damage)
-          }
-          g.rotation.y = Math.atan2(dx, dz) // eye tracks the player
+          if (e.mode !== 'dash') g.rotation.y = Math.atan2(p.x - e.pos.x, p.z - e.pos.z) // eye tracks the player
         }
       }
 
@@ -149,14 +197,19 @@ export function Enemies() {
       g.position.copy(e.pos)
       // children: [body+eye, spikes, ring, shards, halo, ground glow]
       const [, spikes, ring, shards, , ground] = g.children
-      spikes.rotation.set(t * 0.4 + e.id, t * 0.6, 0)
+      // Telegraph: while winding up, spikes spin faster and the body heats up.
+      const charge = e.mode === 'windup' ? 1 - e.modeT / ENEMY.windup : e.mode === 'dash' ? 1 : 0
+      spikes.rotation.set(t * (0.4 + charge * 6) + e.id, t * 0.6, 0)
       ring.rotation.set(Math.PI / 2 + Math.sin(t * 1.7 + e.id) * 0.35, 0, t * 2)
       shards.rotation.y = t * 2.5
       ground.position.y = 0.03 - e.pos.y // stays on the floor while the drone bobs
       const flashing = e.flash > 0
       coreMats[i].emissive.copy(flashing ? flashColor : coreEmissive)
-      coreMats[i].emissiveIntensity = flashing ? 1 : (Math.sin(t * 6 + e.id) * 0.5 + 0.5) * 0.03 // faint heartbeat; dark metal shows even a little
-      g.scale.setScalar(flashing ? 1.2 : 1)
+      coreMats[i].emissiveIntensity = flashing ? 1 : charge > 0 ? charge * 0.5 : (Math.sin(t * 6 + e.id) * 0.5 + 0.5) * 0.03 // faint heartbeat; dark metal shows even a little
+      // Staggered drones wobble; charging ones swell slightly.
+      const wobble = e.stun > 0 ? Math.sin(t * 40) * 0.25 * Math.min(1, e.stun * 3) : 0
+      g.rotation.z = wobble
+      g.scale.setScalar(flashing ? 1.2 : 1 + charge * 0.12)
     })
   })
 

@@ -1,20 +1,18 @@
 import * as THREE from 'three'
-import { ABILITY, ENEMY } from './config'
-import { runtime, type EnemyState } from './runtime'
+import { ATTACKER, runtime, type EnemyState } from './runtime'
+import { ENEMY, type AttackDef } from './config'
 import { burst, FX_COLORS } from './fx'
 import { useGameStore } from '../store/gameStore'
-
-type StrikeOpts = Pick<typeof ABILITY.katana, 'range' | 'arc' | 'damage'>
 
 /**
  * Cone hit test in front of an attacker. Each enemy can be hit once per swing
  * per attacker, so a swing whose hit window spans several frames deals damage once.
  * `facing` uses the model convention: direction = (sin f, 0, cos f).
  */
-export function strike(attacker: number, swingId: number, origin: THREE.Vector3, facing: number, opts: StrikeOpts): number {
+export function strike(attacker: number, swingId: number, origin: THREE.Vector3, facing: number, atk: AttackDef): number {
   const fx = Math.sin(facing)
   const fz = Math.cos(facing)
-  const minDot = Math.cos(opts.arc / 2)
+  const minDot = Math.cos(atk.arc / 2)
   let hits = 0
 
   for (const e of runtime.enemies) {
@@ -22,23 +20,33 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
     const dx = e.pos.x - origin.x
     const dz = e.pos.z - origin.z
     const d = Math.hypot(dx, dz)
-    if (d > opts.range || Math.abs(e.pos.y - origin.y) > 2) continue
+    if (d > atk.range || Math.abs(e.pos.y - origin.y) > 2) continue
     const nx = d > 1e-3 ? dx / d : fx
     const nz = d > 1e-3 ? dz / d : fz
     if (nx * fx + nz * fz < minDot) continue
 
     e.lastSwing[attacker] = swingId
-    damageEnemy(e, opts.damage, nx, nz)
+    damageEnemy(e, atk, nx, nz)
     hits++
+  }
+
+  // Only the player's own hits freeze time and shake the camera; clone hits would stutter the game.
+  if (hits > 0 && attacker === ATTACKER.player) {
+    runtime.hitStop = Math.max(runtime.hitStop, atk.hitStop)
+    runtime.shake = Math.max(runtime.shake, atk.shake)
   }
   return hits
 }
 
-export function damageEnemy(e: EnemyState, amount: number, nx: number, nz: number): void {
-  e.hp -= amount
+export function damageEnemy(e: EnemyState, atk: AttackDef, nx: number, nz: number): void {
+  e.hp -= atk.damage
   e.flash = 0.15
-  e.knock.set(nx * 9, 0, nz * 9)
-  burst(e.pos, FX_COLORS.spark, 10, 6)
+  e.knock.set(nx * atk.knock, 0, nz * atk.knock)
+  // Staggered: any charge in progress is cancelled.
+  e.stun = atk.stun
+  e.mode = 'move'
+  // Heavier hits throw more, faster sparks.
+  burst(e.pos, FX_COLORS.spark, 14 + atk.damage * 6, 6 + atk.knock * 0.3)
   if (e.hp <= 0) {
     e.alive = false
     e.respawnIn = ENEMY.respawn

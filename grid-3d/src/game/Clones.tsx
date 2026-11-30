@@ -4,13 +4,11 @@ import * as THREE from 'three'
 import { KaitoModel } from '../characters/KaitoModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useGameStore } from '../store/gameStore'
-import { ABILITY, CLONE, PLAYER } from './config'
-import { ATTACKER, runtime, type EnemyState } from './runtime'
+import { CLONE, COMBO, PLAYER } from './config'
+import { ATTACKER, gameDt, runtime, type EnemyState } from './runtime'
 import { strike } from './combat'
 import { burst, FX_COLORS } from './fx'
-import { SlashArc } from './SlashArc'
 
-const K = ABILITY.katana
 const FEET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius
 
 interface CloneState {
@@ -21,6 +19,7 @@ interface CloneState {
   anim: RefObject<AnimState>
   swingT: number
   swingId: number
+  combo: number // clones run the same 3-hit combo as the player
   attackCD: number
   visible: boolean
   spawnT: number
@@ -50,7 +49,7 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
       pos: new THREE.Vector3(),
       facing: 0,
       anim: { current: newAnimState() },
-      swingT: Infinity, swingId: 0, attackCD: 0,
+      swingT: Infinity, swingId: 0, combo: 2, attackCD: 0,
       visible: false, spawnT: 0,
     })),
     [],
@@ -58,8 +57,9 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
   const desired = useMemo(() => new THREE.Vector3(), [])
   const step = useMemo(() => new THREE.Vector3(), [])
 
-  useFrame((_, dt) => {
-    if (useGameStore.getState().phase !== 'playing') return
+  useFrame((_, realDt) => {
+    const dt = gameDt(realDt)
+    if (useGameStore.getState().phase !== 'playing' || dt === 0) return
     const active = runtime.triplicateLeft > 0
     const p = runtime.player
 
@@ -92,7 +92,8 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
         const d = Math.hypot(dx, dz) || 1
         desired.set(target.pos.x - (dx / d) * 1.3, p.pos.y, target.pos.z - (dz / d) * 1.3)
         c.facing = Math.atan2(dx, dz)
-        if (d < CLONE.attackRange && c.attackCD === 0) {
+        if (d < CLONE.attackRange && c.attackCD === 0 && c.swingT >= COMBO[c.combo].duration) {
+          c.combo = (c.combo + 1) % COMBO.length
           c.attackCD = CLONE.attackCooldown
           c.swingT = 0
           c.swingId = ++runtime.swingCounter
@@ -118,17 +119,20 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
       c.pos.y = THREE.MathUtils.damp(c.pos.y, p.pos.y, 10, dt)
 
       // Swing + hit window, same timing as the player.
-      const swinging = c.swingT < K.duration
+      const atk = COMBO[c.combo]
+      const swinging = c.swingT < atk.duration
       if (swinging) {
         c.swingT += dt
-        if (c.swingT >= K.hitStart && c.swingT <= K.hitEnd) strike(c.attacker, c.swingId, c.pos, c.facing, K)
+        const pr = c.swingT / atk.duration
+        if (pr >= atk.hitStart && pr <= atk.hitEnd) strike(c.attacker, c.swingId, c.pos, c.facing, atk)
       }
 
       const a = c.anim.current
       const hSpeed = dist > 0.05 ? moveBy / dt : 0
       a.state = hSpeed > 0.5 ? 'run' : 'idle'
       a.speed = Math.min(hSpeed, PLAYER.speed * 1.3)
-      a.attack = swinging ? Math.min(1, c.swingT / K.duration) : -1
+      a.attack = swinging ? Math.min(1, c.swingT / atk.duration) : -1
+      a.combo = c.combo
 
       g.position.set(c.pos.x, c.pos.y - FEET, c.pos.z)
       g.rotation.y = c.facing
@@ -141,7 +145,6 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
       {clones.map((c, i) => (
         <group key={c.attacker} ref={(el) => { groups.current[i] = el }} visible={false}>
           <Model anim={c.anim} variant="clone" />
-          <SlashArc anim={c.anim} />
         </group>
       ))}
     </>

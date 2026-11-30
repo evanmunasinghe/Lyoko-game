@@ -44,6 +44,16 @@ export function useThirdPersonCamera(body: RefObject<RapierRigidBody | null>, lo
     camera.position.copy(target).addScaledVector(dir, dist.current)
     camera.lookAt(target)
 
+    // Hit shake: smooth sine noise (not per-frame random) so it reads as impact, not jitter.
+    if (runtime.shake > 0.001) {
+      const t = performance.now() / 1000
+      const s = runtime.shake * 0.12
+      camera.position.x += Math.sin(t * 53) * s
+      camera.position.y += Math.sin(t * 71 + 1) * s
+      camera.rotation.z += Math.sin(t * 61 + 2) * s * 0.2
+      runtime.shake *= Math.exp(-9 * dt)
+    }
+
     // Supersprint speed effect: widen the FOV.
     const cam = camera as THREE.PerspectiveCamera
     const fov = THREE.MathUtils.damp(cam.fov, runtime.sprinting ? CAMERA.sprintFov : CAMERA.fov, 6, dt)

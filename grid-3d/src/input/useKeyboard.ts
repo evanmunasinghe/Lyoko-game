@@ -25,13 +25,16 @@ export function useKeyboard(): RefObject<KeyboardState> {
       state.held.add(code)
     }
     const onMouseUp = (e: MouseEvent) => state.held.delete(`Mouse${e.button}`)
+    const onContextMenu = (e: MouseEvent) => e.preventDefault() // right click = dodge
 
     window.addEventListener('keydown', onDown)
     window.addEventListener('keyup', onUp)
     window.addEventListener('blur', onBlur)
     window.addEventListener('mousedown', onMouseDown)
     window.addEventListener('mouseup', onMouseUp)
+    window.addEventListener('contextmenu', onContextMenu)
     return () => {
+      window.removeEventListener('contextmenu', onContextMenu)
       window.removeEventListener('mousedown', onMouseDown)
       window.removeEventListener('mouseup', onMouseUp)
       window.removeEventListener('keydown', onDown)

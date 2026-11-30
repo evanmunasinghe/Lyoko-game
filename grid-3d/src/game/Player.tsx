@@ -8,13 +8,13 @@ import { useGameStore, type HudSync } from '../store/gameStore'
 import { KaitoModel } from '../characters/KaitoModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, PLAYER, SPAWN, TOWER } from './config'
-import { ATTACKER, runtime } from './runtime'
+import { ABILITY, COMBO, PLAYER, SPAWN, TOWER } from './config'
+import { ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
 import { emit, FX_COLORS } from './fx'
-import { SlashArc } from './SlashArc'
 
 const K = ABILITY.katana
+const D = ABILITY.dodge
 const S = ABILITY.sprint
 const T = ABILITY.triplicate
 const E = ABILITY.energy
@@ -26,9 +26,14 @@ function dampAngle(current: number, target: number, lambda: number, dt: number):
 }
 
 interface AbilityTimers {
-  katanaCD: number
-  swingT: number // time since swing start; Infinity = not swinging
+  katanaCD: number // rest after a finished combo
+  swingT: number // time since the current move started; Infinity = not attacking
   swingId: number
+  combo: number // index into COMBO of the current / last move
+  buffered: boolean // attack pressed during a move: chain into the next one
+  dodgeT: number // time since dodge start; Infinity = not dodging
+  dodgeCD: number
+  dodgeDir: THREE.Vector3
   sprintCD: number
   tripCD: number
   regenDelay: number
@@ -44,7 +49,11 @@ function hudSnapshot(a: AbilityTimers): HudSync {
     energy: Math.round(e),
     sprinting: runtime.sprinting,
     abilities: {
-      katana: { active: a.swingT < K.duration, cooldown: round2(a.katanaCD / K.cooldown), label: a.katanaCD > 0 ? 'SWING' : 'READY' },
+      katana: {
+        active: a.swingT < COMBO[a.combo].duration,
+        cooldown: round2(a.katanaCD / K.finisherRest),
+        label: a.swingT < COMBO[a.combo].duration ? `CUT ${a.combo + 1}` : 'READY',
+      },
       sprint: {
         active: runtime.sprinting,
         cooldown: runtime.sprinting ? 0 : round2(a.sprintCD / S.cooldown),
@@ -61,6 +70,22 @@ function hudSnapshot(a: AbilityTimers): HudSync {
 
 const towerPos = new THREE.Vector3(...TOWER.position)
 
+/** Turn toward the nearest live enemy within the assist cone around `dir`, if any. */
+function aimAssist(from: THREE.Vector3, dir: number): number {
+  let best = dir
+  let bestD: number = K.aimAssist.range
+  for (const e of runtime.enemies) {
+    if (!e.alive) continue
+    const dx = e.pos.x - from.x
+    const dz = e.pos.z - from.z
+    const d = Math.hypot(dx, dz)
+    const ang = Math.atan2(dx, dz)
+    const off = Math.abs(Math.atan2(Math.sin(ang - dir), Math.cos(ang - dir)))
+    if (d < bestD && off < K.aimAssist.angle) { bestD = d; best = ang }
+  }
+  return best
+}
+
 interface PlayerProps {
   /** Visual only. Swap for a GLB-backed component implementing CharacterModelProps. */
   model?: ComponentType<CharacterModelProps>
@@ -75,7 +100,11 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
   const visual = useRef<THREE.Group>(null)
   const anim = useRef<AnimState>(newAnimState())
   const facing = useRef(Math.PI) // start facing the tower (-Z)
-  const timers = useRef<AbilityTimers>({ katanaCD: 0, swingT: Infinity, swingId: 0, sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0 })
+  const timers = useRef<AbilityTimers>({
+    katanaCD: 0, swingT: Infinity, swingId: 0, combo: 0, buffered: false,
+    dodgeT: Infinity, dodgeCD: 0, dodgeDir: new THREE.Vector3(),
+    sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0,
+  })
   const keys = useKeyboard()
   const look = useMouseLook()
   const { world, rapier } = useRapier()
@@ -95,7 +124,7 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
     runtime.triplicateLeft = 0
   }, [])
 
-  useFrame((_, dt) => {
+  useFrame((_, realDt) => {
     const b = body.current
     const k = keys.current
     const store = useGameStore.getState()
@@ -103,7 +132,17 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
     const a = timers.current
     const pressed = (...codes: string[]) => codes.some((c) => k.pressed.has(c))
 
+    // Hit-stop: the player owns the countdown; every system reads gameDt().
+    const dt = gameDt(realDt)
+    runtime.hitStop = Math.max(0, runtime.hitStop - realDt)
+    if (dt === 0) {
+      b.setLinvel({ x: 0, y: 0, z: 0 }, true) // freeze mid-cut; inputs stay queued for after
+      return
+    }
+
     a.katanaCD = Math.max(0, a.katanaCD - dt)
+    a.dodgeCD = Math.max(0, a.dodgeCD - dt)
+    runtime.player.invuln = Math.max(0, runtime.player.invuln - dt)
     a.sprintCD = Math.max(0, a.sprintCD - dt)
     a.tripCD = Math.max(0, a.tripCD - dt)
     runtime.triplicateLeft = Math.max(0, runtime.triplicateLeft - dt)
@@ -141,31 +180,85 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
       a.regenDelay = E.regenDelay
     }
 
-    // --- Katana: left click. With no movement input, cut toward where the camera looks.
-    if (pressed('Mouse0') && a.katanaCD === 0) {
-      a.katanaCD = K.cooldown
-      a.swingT = 0
-      a.swingId = ++runtime.swingCounter
-      if (!moving) facing.current = Math.atan2(fwd.x, fwd.z)
-    }
-    const swinging = a.swingT < K.duration
     const t = b.translation()
     pos.set(t.x, t.y, t.z)
-    if (swinging) {
+
+    // --- Dodge: right click. Quick dash with brief invulnerability; cancels an attack.
+    if (pressed('Mouse2') && a.dodgeCD === 0 && a.dodgeT >= D.duration && runtime.energy >= D.cost) {
+      runtime.energy -= D.cost
+      a.regenDelay = E.regenDelay
+      a.dodgeT = 0
+      a.dodgeCD = D.duration + D.cooldown
+      a.swingT = Infinity
+      a.buffered = false
+      runtime.player.invuln = Math.max(runtime.player.invuln, D.invuln)
+      // Dash where you're steering, or straight back if standing still.
+      if (moving) a.dodgeDir.copy(move)
+      else a.dodgeDir.set(-Math.sin(facing.current), 0, -Math.cos(facing.current))
+    }
+    const dodging = a.dodgeT < D.duration
+    if (dodging) a.dodgeT += dt
+
+    // --- Katana: left click. A 3-hit combo; presses during a move are buffered and chain into the next.
+    const atk = COMBO[a.combo]
+    let attacking = a.swingT < atk.duration
+    if (pressed('Mouse0') && !dodging) {
+      if (attacking) { if (a.swingT / atk.duration >= K.comboWindow) a.buffered = true }
+      else if (a.katanaCD === 0) startAttack(0)
+    }
+    if (attacking) {
       a.swingT += dt
-      if (a.swingT >= K.hitStart && a.swingT <= K.hitEnd) strike(ATTACKER.player, a.swingId, pos, facing.current, K)
+      const p = a.swingT / atk.duration
+      if (p >= atk.hitStart && p <= atk.hitEnd) strike(ATTACKER.player, a.swingId, pos, facing.current, atk)
+      const last = a.combo === COMBO.length - 1
+      if (a.buffered && !last && p >= atk.chainAt) startAttack(a.combo + 1)
+      else if (a.swingT >= atk.duration) {
+        a.swingT = Infinity
+        if (last) a.katanaCD = K.finisherRest
+      }
+      attacking = a.swingT < COMBO[a.combo].duration
+    }
+
+    function startAttack(i: number) {
+      a.combo = i
+      a.swingT = 0
+      a.buffered = false
+      a.swingId = ++runtime.swingCounter
+      // Commit to a direction: steering input, else where the camera looks; then aim-assist onto a nearby enemy.
+      const dir = moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z)
+      facing.current = aimAssist(pos, dir)
     }
 
     // --- Movement
     groundRay.origin.x = t.x; groundRay.origin.y = t.y; groundRay.origin.z = t.z
     const grounded = world.castRay(groundRay, PLAYER.groundRay, true, undefined, undefined, undefined, b) !== null
 
-    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (swinging ? 0.6 : 1)
+    // Attacks commit you: barely any steering, plus a step-in lunge during the cut.
+    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1)
+    let pushX = 0, pushZ = 0
+    if (attacking) {
+      const cur = COMBO[a.combo]
+      const p = a.swingT / cur.duration
+      const lunge = p > cur.hitStart - 0.12 && p < cur.hitEnd ? cur.lunge : 0
+      pushX = Math.sin(facing.current) * lunge
+      pushZ = Math.cos(facing.current) * lunge
+    }
+    if (dodging) {
+      const f = 1 - a.dodgeT / D.duration
+      pushX = a.dodgeDir.x * D.speed * f
+      pushZ = a.dodgeDir.z * D.speed * f
+    }
+    // Enemy hits shove the player back.
+    const kn = runtime.player.knock
+    pushX += kn.x; pushZ += kn.z
+    kn.multiplyScalar(Math.exp(-8 * dt))
+
     const v = b.linvel()
     const blend = 1 - Math.exp(-PLAYER.accel * dt)
-    const vx = THREE.MathUtils.lerp(v.x, move.x * speed, blend)
-    const vz = THREE.MathUtils.lerp(v.z, move.z * speed, blend)
-    const vy = grounded && pressed('Space') ? PLAYER.jump : v.y
+    const steer = dodging ? 0 : 1
+    const vx = THREE.MathUtils.lerp(v.x, move.x * speed * steer + pushX, blend)
+    const vz = THREE.MathUtils.lerp(v.z, move.z * speed * steer + pushZ, blend)
+    const vy = grounded && pressed('Space') && !attacking ? PLAYER.jump : v.y
     b.setLinvel({ x: vx, y: vy, z: vz }, true)
 
     if (t.y < -30) { // fell off the world
@@ -173,13 +266,15 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
       b.setLinvel({ x: 0, y: 0, z: 0 }, true)
     }
 
-    if (moving && !swinging) facing.current = dampAngle(facing.current, Math.atan2(move.x, move.z), PLAYER.turnRate, dt)
+    if (moving && !attacking && !dodging) facing.current = dampAngle(facing.current, Math.atan2(move.x, move.z), PLAYER.turnRate, dt)
     if (visual.current) visual.current.rotation.y = facing.current
 
     const hSpeed = Math.hypot(vx, vz)
     anim.current.state = !grounded ? 'jump' : hSpeed > 0.5 ? 'run' : 'idle'
     anim.current.speed = Math.min(hSpeed, PLAYER.speed * 1.3)
-    anim.current.attack = swinging ? Math.min(1, a.swingT / K.duration) : -1
+    anim.current.attack = attacking ? Math.min(1, a.swingT / COMBO[a.combo].duration) : -1
+    anim.current.combo = a.combo
+    anim.current.dodge = dodging ? a.dodgeT / D.duration : -1
 
     // --- Supersprint energy trail: particles shed behind the body.
     if (runtime.sprinting && hSpeed > 2) {
@@ -217,7 +312,6 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
       <CapsuleCollider args={[PLAYER.capsuleHalfHeight, PLAYER.capsuleRadius]} friction={0} />
       <group ref={visual} position={[0, -(PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius), 0]}>
         <Model anim={anim} />
-        <SlashArc anim={anim} />
       </group>
     </RigidBody>
   )
