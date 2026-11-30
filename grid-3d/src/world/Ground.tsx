@@ -1,11 +1,23 @@
-import { Grid, MeshReflectorMaterial } from '@react-three/drei'
+import { useTexture } from '@react-three/drei'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import * as THREE from 'three'
 import { WORLD_SIZE } from '../game/config'
-import { useGameStore } from '../store/gameStore'
 
-/** Dark glossy floor that reflects the glowing forest, with a shader grid on top. */
+const TILE = 6 // metres covered by one texture repeat
+
+/** Forest floor: CC0 Poly Haven "forest_ground_04" PBR set (colour, normal, AO/rough/metal). */
 export function Ground() {
-  const quality = useGameStore((s) => s.quality)
+  const [map, normalMap, arm] = useTexture(
+    ['diff', 'nor_gl', 'arm'].map((m) => `/textures/forest_ground_${m}.webp`),
+    (texs) => {
+      for (const t of texs) {
+        t.wrapS = t.wrapT = THREE.RepeatWrapping
+        t.repeat.setScalar((WORLD_SIZE * 2) / TILE)
+        t.anisotropy = 8
+      }
+      texs[0].colorSpace = THREE.SRGBColorSpace
+    },
+  )
 
   return (
     <>
@@ -15,40 +27,9 @@ export function Ground() {
 
       <mesh rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[WORLD_SIZE * 2, WORLD_SIZE * 2]} />
-        {quality === 'high' ? (
-          // Renders the scene a second time into a blurred mirror texture: the
-          // single most expensive effect here. Low quality swaps it out.
-          <MeshReflectorMaterial
-            resolution={512}
-            blur={[400, 120]}
-            mixBlur={1}
-            mixStrength={3}
-            mirror={0}
-            depthScale={0.8}
-            minDepthThreshold={0.3}
-            maxDepthThreshold={1.4}
-            color="#030a16"
-            metalness={0.7}
-            roughness={0.9}
-          />
-        ) : (
-          <meshStandardMaterial color="#040c18" metalness={0.6} roughness={0.5} />
-        )}
+        {/* arm = AO (R), roughness (G), metalness (B) packed in one image. */}
+        <meshStandardMaterial map={map} normalMap={normalMap} aoMap={arm} roughnessMap={arm} metalnessMap={arm} />
       </mesh>
-
-      <Grid
-        position={[0, 0.02, 0]}
-        args={[WORLD_SIZE * 2, WORLD_SIZE * 2]}
-        cellSize={2}
-        cellThickness={0.5}
-        cellColor="#0b3a55"
-        sectionSize={10}
-        sectionThickness={1.1}
-        sectionColor="#22d8ff"
-        fadeDistance={120}
-        fadeStrength={1.4}
-        infiniteGrid
-      />
     </>
   )
 }

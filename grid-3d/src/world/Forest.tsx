@@ -1,136 +1,73 @@
-import { useLayoutEffect, useMemo, useRef } from 'react'
-import { CylinderCollider, RigidBody } from '@react-three/rapier'
-import * as THREE from 'three'
+import { useMemo } from 'react'
+import { useGLTF } from '@react-three/drei'
+import { BallCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
 import { seeded } from './random'
-import { PALETTE } from './glow'
+import { Scatter, type Placement } from './Scatter'
 import { TOWER } from '../game/config'
+import { useGameStore } from '../store/gameStore'
 
-interface Tree {
-  x: number; z: number
-  height: number; radius: number; crown: number
-  rot: number; tilt: number
-  color: THREE.Color
-}
+// CC0 models from Poly Haven, decimated + compressed (meshopt, webp) to ~4 MB total.
+const M = (name: string) => `/models/${name}.glb`
+const MODELS = ['fir', 'boulder_01', 'boulder_02', 'tree_stump_01', 'dead_tree_trunk', 'shrub_02', 'shrub_03', 'fern_02']
+MODELS.forEach((n) => useGLTF.preload(M(n)))
 
-const TREE_COUNT = 140
-const TREE_COLORS = [PALETTE.cyan, PALETTE.blue, PALETTE.teal, '#5fb8ff']
-
-function layoutTrees(): Tree[] {
-  const rand = seeded(7)
+/** Random spots in a ring around the arena, keeping the spawn, the path to the tower and the tower clear. */
+function scatter(seed: number, count: number, scale: [number, number], rMin = 14, rMax = 144): Placement[] {
+  const rand = seeded(seed)
   const [tx, , tz] = TOWER.position
-  const trees: Tree[] = []
-  while (trees.length < TREE_COUNT) {
+  const out: Placement[] = []
+  while (out.length < count) {
     const angle = rand() * Math.PI * 2
-    const r = 14 + rand() * 130
+    const r = rMin + rand() * (rMax - rMin)
     const x = Math.cos(angle) * r
     const z = Math.sin(angle) * r - 40
-    const inPath = Math.abs(x) < 7 && z < 12 && z > tz // clear corridor to the tower
+    const inPath = Math.abs(x) < 7 && z < 12 && z > tz
     const nearTower = Math.hypot(x - tx, z - tz) < 22
     const nearSpawn = Math.hypot(x, z - 10) < 10
     if (inPath || nearTower || nearSpawn) continue
-    trees.push({
-      x, z,
-      height: 7 + rand() * 8,
-      radius: 0.35 + rand() * 0.25,
-      crown: 2 + rand() * 1.6,
-      rot: rand() * Math.PI,
-      tilt: (rand() - 0.5) * 0.3,
-      color: new THREE.Color(TREE_COLORS[Math.floor(rand() * TREE_COLORS.length)]),
-    })
+    out.push({ x, z, scale: scale[0] + rand() * (scale[1] - scale[0]), rot: rand() * Math.PI * 2 })
   }
-  return trees
+  return out
 }
 
-/**
- * Crystal data-trees: dark glassy trunk + crowns, each wrapped in a glowing
- * wireframe, with a light ring at the roots. 6 instanced draw calls total.
- */
+/** Night forest: fir trees, boulders, stumps and undergrowth. */
 export function Forest() {
-  const trees = useMemo(layoutTrees, [])
-  const trunk = useRef<THREE.InstancedMesh>(null)
-  const trunkWire = useRef<THREE.InstancedMesh>(null)
-  const crown = useRef<THREE.InstancedMesh>(null)
-  const crownWire = useRef<THREE.InstancedMesh>(null)
-  const topCrystal = useRef<THREE.InstancedMesh>(null)
-  const roots = useRef<THREE.InstancedMesh>(null)
+  const quality = useGameStore((s) => s.quality)
+  const set = useMemo(
+    () => ({
+      firs: scatter(7, 110, [0.7, 1.15]), // source fir is 14.5 m tall
+      boulders1: scatter(11, 18, [1.5, 3]),
+      boulders2: scatter(12, 18, [1.2, 2.5]),
+      stumps: scatter(13, 20, [1, 1.6]),
+      logs: scatter(14, 12, [1, 1.6]),
+      shrubs2: scatter(15, 90, [0.6, 1.1], 10),
+      shrubs3: scatter(16, 90, [0.8, 1.6], 10),
+      ferns: scatter(17, 160, [1, 2], 8),
+    }),
+    [],
+  )
 
-  useLayoutEffect(() => {
-    const m = new THREE.Matrix4()
-    const q = new THREE.Quaternion()
-    const e = new THREE.Euler()
-    const p = new THREE.Vector3()
-    const s = new THREE.Vector3()
-    const c = new THREE.Color()
-    const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
+  // Each fir is ~95k triangles: Low graphics draws half of them (and drops their colliders too).
+  const firs = useMemo(() => (quality === 'high' ? set.firs : set.firs.filter((_, i) => i % 2 === 0)), [quality, set])
 
-    trees.forEach((t, i) => {
-      q.setFromEuler(e.set(0, t.rot, 0))
-      m.compose(p.set(t.x, t.height / 2, t.z), q, s.set(t.radius, t.height, t.radius))
-      trunk.current?.setMatrixAt(i, m)
-      m.compose(p, q, s.set(t.radius * 1.04, t.height, t.radius * 1.04))
-      trunkWire.current?.setMatrixAt(i, m)
-
-      q.setFromEuler(e.set(t.tilt, t.rot, t.tilt))
-      m.compose(p.set(t.x, t.height + t.crown * 0.5, t.z), q, s.set(t.crown, t.crown * 1.6, t.crown))
-      crown.current?.setMatrixAt(i, m)
-      q.setFromEuler(e.set(-t.tilt, t.rot + 0.6, t.tilt))
-      m.compose(p, q, s.set(t.crown * 1.12, t.crown * 1.7, t.crown * 1.12))
-      crownWire.current?.setMatrixAt(i, m)
-
-      q.setFromEuler(e.set(0, t.rot, 0))
-      m.compose(p.set(t.x, t.height + t.crown * 2.3, t.z), q, s.setScalar(t.crown * 0.35))
-      topCrystal.current?.setMatrixAt(i, m)
-
-      m.compose(p.set(t.x, 0.04, t.z), flat, s.setScalar(t.radius * 4))
-      roots.current?.setMatrixAt(i, m)
-
-      // Per-tree tint. Values above 1 bloom; the trunk lines stay just under.
-      crownWire.current?.setColorAt(i, c.copy(t.color).multiplyScalar(2.6))
-      topCrystal.current?.setColorAt(i, c.copy(t.color).multiplyScalar(4))
-      roots.current?.setColorAt(i, c.copy(t.color).multiplyScalar(2))
-      trunkWire.current?.setColorAt(i, c.copy(t.color).multiplyScalar(0.9))
-    })
-
-    for (const ref of [trunk, trunkWire, crown, crownWire, topCrystal, roots]) {
-      const mesh = ref.current
-      if (!mesh) continue
-      mesh.instanceMatrix.needsUpdate = true
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-    }
-  }, [trees])
-
-  const n = trees.length
   return (
     <>
-      <instancedMesh ref={trunk} args={[undefined, undefined, n]} frustumCulled={false}>
-        <cylinderGeometry args={[0.6, 1, 1, 6]} />
-        <meshStandardMaterial color="#04121f" metalness={0.8} roughness={0.25} flatShading />
-      </instancedMesh>
-      <instancedMesh ref={trunkWire} args={[undefined, undefined, n]} frustumCulled={false}>
-        <cylinderGeometry args={[0.6, 1, 1, 6, 5, true]} />
-        <meshBasicMaterial wireframe toneMapped={false} />
-      </instancedMesh>
-      <instancedMesh ref={crown} args={[undefined, undefined, n]} frustumCulled={false}>
-        <octahedronGeometry args={[1, 0]} />
-        <meshStandardMaterial color="#061a2e" emissive="#0c3f6a" emissiveIntensity={0.8} metalness={0.4} roughness={0.15} flatShading />
-      </instancedMesh>
-      <instancedMesh ref={crownWire} args={[undefined, undefined, n]} frustumCulled={false}>
-        <octahedronGeometry args={[1, 1]} />
-        <meshBasicMaterial wireframe toneMapped={false} transparent opacity={0.9} />
-      </instancedMesh>
-      <instancedMesh ref={topCrystal} args={[undefined, undefined, n]} frustumCulled={false}>
-        <octahedronGeometry args={[1, 0]} />
-        <meshBasicMaterial toneMapped={false} />
-      </instancedMesh>
-      <instancedMesh ref={roots} args={[undefined, undefined, n]} frustumCulled={false}>
-        <ringGeometry args={[0.8, 1, 6]} />
-        <meshBasicMaterial toneMapped={false} transparent opacity={0.8} depthWrite={false} />
-      </instancedMesh>
+      <Scatter url={M('fir')} items={firs} />
+      <Scatter url={M('boulder_01')} items={set.boulders1} />
+      <Scatter url={M('boulder_02')} items={set.boulders2} />
+      <Scatter url={M('tree_stump_01')} items={set.stumps} />
+      <Scatter url={M('dead_tree_trunk')} items={set.logs} />
+      <Scatter url={M('shrub_02')} items={set.shrubs2} />
+      <Scatter url={M('shrub_03')} items={set.shrubs3} />
+      <Scatter url={M('fern_02')} items={set.ferns} />
 
-      {/* One fixed body holding all trunk colliders. */}
+      {/* Solid: trunks and rocks. Plants stay walk-through. */}
       <RigidBody type="fixed" colliders={false}>
-        {trees.map((t, i) => (
-          <CylinderCollider key={i} args={[t.height / 2, t.radius * 1.1]} position={[t.x, t.height / 2, t.z]} />
+        {firs.map((t, i) => (
+          <CylinderCollider key={`f${i}`} args={[6, 0.4 * t.scale]} position={[t.x, 6, t.z]} />
+        ))}
+        {[...set.boulders1, ...set.boulders2].map((b, i) => (
+          <BallCollider key={`b${i}`} args={[0.8 * b.scale]} position={[b.x, 0.3 * b.scale, b.z]} />
         ))}
       </RigidBody>
     </>
