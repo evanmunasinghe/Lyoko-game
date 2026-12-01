@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { CHARACTERS, type CharacterId } from '../game/config'
 
 // Only low-frequency UI state lives here. Per-frame data (positions,
 // velocities, timers) lives in game/runtime.ts; the player loop pushes a
@@ -6,7 +7,7 @@ import { create } from 'zustand'
 
 export type Phase = 'menu' | 'playing' | 'paused' | 'gameover'
 export type Quality = 'high' | 'low'
-export type AbilityId = 'katana' | 'sprint' | 'triplicate'
+export type AbilityId = 'katana' | 'sprint' | 'triplicate' | 'darts' | 'shield'
 
 export interface AbilityHud {
   active: boolean
@@ -17,7 +18,7 @@ export interface AbilityHud {
 export interface HudSync {
   energy: number
   sprinting: boolean
-  abilities: Record<AbilityId, AbilityHud>
+  abilities: Partial<Record<AbilityId, AbilityHud>>
 }
 
 interface Mission {
@@ -34,6 +35,8 @@ export interface TowerPrompt {
 
 interface GameState extends HudSync {
   phase: Phase
+  character: CharacterId
+  setCharacter: (c: CharacterId) => void
   quality: Quality
   runId: number // bump to remount the world/player on restart
   health: number
@@ -62,25 +65,27 @@ const firstMission = (): Mission => ({
 })
 
 const ready = (): AbilityHud => ({ active: false, cooldown: 0, label: 'READY' })
-const freshRun = () => ({
+const freshRun = (character: CharacterId) => ({
   health: 100,
   energy: 100,
   kills: 0,
   hitAt: 0,
   sprinting: false,
-  abilities: { katana: ready(), sprint: ready(), triplicate: ready() },
+  abilities: Object.fromEntries(CHARACTERS[character].slots.map(([id]) => [id, ready()])),
   mission: firstMission(),
   towerPrompt: { visible: false, progress: 0 },
 })
 
 export const useGameStore = create<GameState>()((set, get) => ({
   phase: 'menu',
+  character: 'kaito',
+  setCharacter: (character) => set({ character, ...freshRun(character) }),
   quality: 'high',
   runId: 0,
   maxHealth: 100,
   maxEnergy: 100,
   sector: 'Digital Forest',
-  ...freshRun(),
+  ...freshRun('kaito'),
 
   setPhase: (phase) => set({ phase }),
   toggleQuality: () => set((s) => ({ quality: s.quality === 'high' ? 'low' : 'high' })),
@@ -103,5 +108,5 @@ export const useGameStore = create<GameState>()((set, get) => ({
     const same = s.energy === hud.energy && s.sprinting === hud.sprinting && JSON.stringify(s.abilities) === JSON.stringify(hud.abilities)
     if (!same) set(hud)
   },
-  restart: () => set((s) => ({ ...freshRun(), runId: s.runId + 1, phase: 'playing' })),
+  restart: () => set((s) => ({ ...freshRun(s.character), runId: s.runId + 1, phase: 'playing' })),
 }))

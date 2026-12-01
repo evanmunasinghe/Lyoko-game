@@ -12,6 +12,7 @@ export const PALETTE = {
   ice: '#bff8ff',
   blue: '#2f7dff',
   teal: '#29ffc6',
+  amber: '#ffaa3c',
   deep: '#020814',
   horizon: '#0a2a55',
 } as const

@@ -91,3 +91,41 @@ export const ENEMY = {
   hurtInvuln: 0.6, // player can't be hit again for this long
   respawn: 10,
 } as const
+
+/** Vesper, the signal scout: wrist darts, energy shield, climbing and leaps. */
+export const VESPER = {
+  dart: { duration: 0, hitStart: 0, hitEnd: 0, chainAt: 0, lunge: 0, range: 0, arc: 0, damage: 1, knock: 4, stun: 0.25, hitStop: 0.025, shake: 0.1 } as AttackDef,
+  fireRate: 0.16, // seconds between darts while held
+  dartCost: 3,
+  dartSpeed: 45,
+  dartLife: 1.2,
+  dartRadius: 0.6, // hit distance to a drone
+  aimRange: 40,
+  shield: { drain: 18, minEnergy: 10, moveScale: 0.5, stun: 1, bounce: 12 },
+  jump: 9.5,
+  airJump: 8,
+  flipTime: 0.45,
+  climbSpeed: 4,
+  climbReach: 0.25, // ray past the capsule radius
+  mantle: { up: 5, forward: 4 },
+} as const
+
+export type CharacterId = 'kaito' | 'vesper'
+
+/** Menu, HUD and controls text per character. Slots: [ability id, key, HUD name]. */
+export const CHARACTERS = {
+  kaito: {
+    name: 'Kaito',
+    title: 'Digital Samurai',
+    blurb: ['3-hit katana combo', 'Dodge with i-frames', 'Triplicate: two fighting clones'],
+    slots: [['katana', 'LMB', 'Katana'], ['sprint', 'Shift', 'Supersprint'], ['triplicate', 'Q', 'Triplicate']],
+    controls: [['Left click', 'Katana (click again to combo)'], ['Right click', 'Dodge'], ['Shift', 'Supersprint (toggle)'], ['Q', 'Triplicate']],
+  },
+  vesper: {
+    name: 'Vesper',
+    title: 'Signal Scout',
+    blurb: ['Wrist darts: rapid ranged fire', 'Energy shield bounces charges', 'Climbs walls, double jump'],
+    slots: [['darts', 'LMB', 'Darts'], ['shield', 'RMB', 'Shield'], ['sprint', 'Shift', 'Supersprint']],
+    controls: [['Left click (hold)', 'Wrist darts, aim with the crosshair'], ['Right click (hold)', 'Energy shield'], ['Space (in air)', 'Flip jump'], ['Space (hold at a wall)', 'Climb'], ['Shift', 'Supersprint (toggle)']],
+  },
+} as const

@@ -1,10 +1,5 @@
 import { useGameStore, type AbilityId } from '../store/gameStore'
-
-const ABILITIES: { id: AbilityId; key: string; name: string }[] = [
-  { id: 'katana', key: 'LMB', name: 'Katana' },
-  { id: 'sprint', key: 'Shift', name: 'Supersprint' },
-  { id: 'triplicate', key: 'Q', name: 'Triplicate' },
-]
+import { CHARACTERS } from '../game/config'
 
 function Meter({ label, value, max, variant }: { label: string; value: number; max: number; variant: 'health' | 'energy' }) {
   return (
@@ -17,6 +12,7 @@ function Meter({ label, value, max, variant }: { label: string; value: number; m
 
 function AbilitySlot({ id, keyLabel, name }: { id: AbilityId; keyLabel: string; name: string }) {
   const a = useGameStore((s) => s.abilities[id])
+  if (!a) return null
   const cls = a.active ? 'is-active' : a.cooldown > 0 ? 'is-cooling' : a.label === 'READY' ? 'is-ready' : 'is-blocked'
   return (
     <div className={`ability ${cls}`}>
@@ -53,6 +49,7 @@ export function HUD() {
   const sprinting = useGameStore((s) => s.sprinting)
   const hitAt = useGameStore((s) => s.hitAt)
   const critical = health <= 30
+  const ch = CHARACTERS[useGameStore((s) => s.character)]
 
   return (
     <div className="hud">
@@ -61,7 +58,7 @@ export function HUD() {
       {hitAt > 0 && <div key={hitAt} className="damage-flash" />}
 
       <section className="panel hud__status">
-        <div className="hud__name">KAITO <small>// DIGITAL SAMURAI</small></div>
+        <div className="hud__name">{ch.name.toUpperCase()} <small>// {ch.title.toUpperCase()}</small></div>
         <div className="hud__state">
           <i className={`dot ${critical ? 'dot--critical' : ''}`} /> {critical ? 'CRITICAL' : 'ONLINE'} · {sector}
         </div>
@@ -76,7 +73,7 @@ export function HUD() {
       </section>
 
       <section className="hud__abilities">
-        {ABILITIES.map((a) => <AbilitySlot key={a.id} id={a.id} keyLabel={a.key} name={a.name} />)}
+        {ch.slots.map(([id, key, name]) => <AbilitySlot key={id} id={id} keyLabel={key} name={name} />)}
       </section>
 
       <TowerPrompt />

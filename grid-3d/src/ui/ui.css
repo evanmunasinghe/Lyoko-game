@@ -130,3 +130,19 @@ kbd {
 
 .overlay--danger { background: radial-gradient(ellipse at center, rgba(40, 2, 8, 0.4), rgba(10, 0, 4, 0.9)); }
 .menu__danger { color: #ff5a64 !important; text-shadow: 0 0 18px rgba(255, 70, 90, 0.7) !important; }
+
+/* Character select on the main menu */
+.char-select { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 4px; }
+.char-card {
+  --accent: var(--cyan);
+  text-align: left; cursor: pointer; padding: 10px 12px; color: var(--text); font: inherit;
+  background: rgba(4, 18, 32, 0.6); border: 1px solid var(--line); border-radius: 4px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.char-card--vesper { --accent: #ffaa3c; }
+.char-card b { display: block; font-size: 16px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--accent); }
+.char-card small { display: block; font-size: 11px; letter-spacing: 0.15em; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
+.char-card ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
+.char-card:hover, .char-card:focus-visible { border-color: var(--accent); outline: none; }
+.char-card.is-selected { border-color: var(--accent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 50%, transparent), inset 0 0 12px color-mix(in srgb, var(--accent) 20%, transparent); }
+.char-card.is-selected ul { color: var(--text); }

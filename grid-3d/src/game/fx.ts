@@ -31,6 +31,7 @@ export const FX_COLORS = {
   energy: hdr(PALETTE.cyan, 3),
   spark: hdr('#ffb070', 4),
   virus: hdr('#ff3a3a', 3),
+  dart: hdr(PALETTE.amber, 4),
 } as const
 
 export function emit(pos: THREE.Vector3, vel: THREE.Vector3, life: number, color: THREE.Color, size: number, drag = 2): void {

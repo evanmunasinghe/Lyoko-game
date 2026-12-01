@@ -29,6 +29,7 @@ export const runtime = {
     knock: new THREE.Vector3(), // pushback from enemy hits, decays
     invuln: 0, // seconds of invulnerability left (dodge, after being hit)
     interact: false, // E held
+    shield: false, // Vesper's shield is up
   },
   tower: {
     state: 'active' as 'active' | 'off',

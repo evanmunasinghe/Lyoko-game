@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGameStore } from '../store/gameStore'
-import { ENEMY, SPAWN, TOWER } from './config'
+import { ENEMY, SPAWN, TOWER, VESPER } from './config'
 import { gameDt, runtime, type EnemyState } from './runtime'
 import { burst, emit, FX_COLORS } from './fx'
 import { seeded } from '../world/random'
@@ -124,7 +124,15 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
       e.pos.addScaledVector(e.dashDir, ENEMY.dashSpeed * dt)
       emit(e.pos, trail.copy(e.dashDir).multiplyScalar(-2), 0.3, FX_COLORS.virus, 0.1, 3)
       const pl = runtime.player
-      if (!e.dashHit && d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && pl.invuln === 0) {
+      if (!e.dashHit && d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && pl.shield) {
+        // Charge into a raised shield: the drone bounces off, stunned, and the player takes nothing.
+        e.dashHit = true
+        e.mode = 'move'
+        e.stun = VESPER.shield.stun
+        e.knock.copy(e.dashDir).multiplyScalar(-VESPER.shield.bounce)
+        burst(e.pos, FX_COLORS.dart, 24, 7)
+        runtime.shake = Math.max(runtime.shake, 0.3)
+      } else if (!e.dashHit && d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && pl.invuln === 0) {
         e.dashHit = true
         pl.invuln = ENEMY.hurtInvuln
         pl.knock.copy(e.dashDir).multiplyScalar(ENEMY.playerKnock)

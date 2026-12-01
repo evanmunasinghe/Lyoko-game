@@ -8,6 +8,7 @@ import { CAMERA } from './game/config'
 import { Player } from './game/Player'
 import { Clones } from './game/Clones'
 import { Enemies } from './game/Enemies'
+import { Darts } from './game/Darts'
 import { Particles } from './world/Particles'
 import { HUD } from './ui/HUD'
 import { GameOverMenu, MainMenu, PauseMenu } from './ui/Menus'
@@ -19,6 +20,7 @@ export default function App() {
   const phase = useGameStore((s) => s.phase)
   const runId = useGameStore((s) => s.runId)
   const quality = useGameStore((s) => s.quality)
+  const character = useGameStore((s) => s.character)
   usePointerLockPause()
 
   // Clicking the canvas mid-game re-grabs the mouse (e.g. if a lock request was refused).
@@ -40,8 +42,8 @@ export default function App() {
           <Physics paused={phase !== 'playing'}>
             <World />
             {/* key remounts the player on restart, resetting all its refs. */}
-            <Player key={runId} />
-            <Clones key={`c${runId}`} />
+            <Player key={`${character}${runId}`} character={character} />
+            {character === 'kaito' ? <Clones key={`c${runId}`} /> : <Darts />}
             <Enemies key={`e${runId}`} />
             <Particles />
           </Physics>
