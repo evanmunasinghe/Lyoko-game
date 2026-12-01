@@ -26,6 +26,12 @@ interface Mission {
   complete: boolean
 }
 
+/** Tower deactivation prompt, synced from the tower's frame loop (~10Hz, only on change). */
+export interface TowerPrompt {
+  visible: boolean
+  progress: number // 0..1
+}
+
 interface GameState extends HudSync {
   phase: Phase
   quality: Quality
@@ -37,6 +43,9 @@ interface GameState extends HudSync {
   hitAt: number // timestamp of last damage taken, drives the HUD flash
   sector: string
   mission: Mission
+  towerPrompt: TowerPrompt
+  setObjective: (objective: string) => void
+  setTowerPrompt: (p: TowerPrompt) => void
   setPhase: (phase: Phase) => void
   toggleQuality: () => void
   completeMission: () => void
@@ -48,7 +57,7 @@ interface GameState extends HudSync {
 
 const firstMission = (): Mission => ({
   title: 'Signal Trace',
-  objective: 'Reach the Core Spire at the heart of the Digital Forest',
+  objective: 'Find the corrupted tower at the heart of the Digital Forest',
   complete: false,
 })
 
@@ -61,6 +70,7 @@ const freshRun = () => ({
   sprinting: false,
   abilities: { katana: ready(), sprint: ready(), triplicate: ready() },
   mission: firstMission(),
+  towerPrompt: { visible: false, progress: 0 },
 })
 
 export const useGameStore = create<GameState>()((set, get) => ({
@@ -75,7 +85,12 @@ export const useGameStore = create<GameState>()((set, get) => ({
   setPhase: (phase) => set({ phase }),
   toggleQuality: () => set((s) => ({ quality: s.quality === 'high' ? 'low' : 'high' })),
   completeMission: () =>
-    set((s) => ({ mission: { ...s.mission, objective: 'Core Spire reached. Sector secured.', complete: true } })),
+    set((s) => ({ mission: { ...s.mission, objective: 'Tower deactivated. Sector freed.', complete: true } })),
+  setObjective: (objective) => set((s) => (s.mission.objective === objective ? s : { mission: { ...s.mission, objective } })),
+  setTowerPrompt: (p) => {
+    const cur = get().towerPrompt
+    if (cur.visible !== p.visible || cur.progress !== p.progress) set({ towerPrompt: p })
+  },
   damage: (amount) =>
     set((s) => {
       if (s.phase !== 'playing') return s

@@ -28,6 +28,19 @@ function AbilitySlot({ id, keyLabel, name }: { id: AbilityId; keyLabel: string; 
   )
 }
 
+/** Center-screen prompt while standing on the tower's core plate. */
+function TowerPrompt() {
+  const { visible, progress } = useGameStore((s) => s.towerPrompt)
+  if (!visible) return null
+  return (
+    <div className="panel tower-prompt">
+      <div className="panel__title">Tower core</div>
+      <p>Hold <kbd>E</kbd> to deactivate</p>
+      <div className="meter__track"><div className="tower-prompt__fill" style={{ width: `${progress * 100}%` }} /></div>
+    </div>
+  )
+}
+
 export function HUD() {
   // Narrow selectors: each piece re-renders only when its value changes (~10Hz max).
   const health = useGameStore((s) => s.health)
@@ -66,6 +79,7 @@ export function HUD() {
         {ABILITIES.map((a) => <AbilitySlot key={a.id} id={a.id} keyLabel={a.key} name={a.name} />)}
       </section>
 
+      <TowerPrompt />
       <div className="crosshair" />
     </div>
   )

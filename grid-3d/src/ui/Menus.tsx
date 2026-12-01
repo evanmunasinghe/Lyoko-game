@@ -21,7 +21,7 @@ export function MainMenu() {
     <div className="overlay">
       <div className="panel menu">
         <h1>GRID<span>SAMURAI</span></h1>
-        <p className="menu__tag">Enter the Digital Forest. Reach the Core Spire.</p>
+        <p className="menu__tag">Enter the Digital Forest. Find the corrupted tower and shut it down.</p>
         <button className="btn" onClick={start} autoFocus>Enter the Grid</button>
         <QualityToggle />
         <h2>Controls</h2>

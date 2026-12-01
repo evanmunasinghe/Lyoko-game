@@ -8,7 +8,7 @@ import { useGameStore, type HudSync } from '../store/gameStore'
 import { KaitoModel } from '../characters/KaitoModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, COMBO, PLAYER, SPAWN, TOWER } from './config'
+import { ABILITY, COMBO, PLAYER, SPAWN } from './config'
 import { ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
 import { emit, FX_COLORS } from './fx'
@@ -68,8 +68,6 @@ function hudSnapshot(a: AbilityTimers): HudSync {
   }
 }
 
-const towerPos = new THREE.Vector3(...TOWER.position)
-
 /** Turn toward the nearest live enemy within the assist cone around `dir`, if any. */
 function aimAssist(from: THREE.Vector3, dir: number): number {
   let best = dir
@@ -122,6 +120,8 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
     runtime.energy = E.max
     runtime.sprinting = false
     runtime.triplicateLeft = 0
+    runtime.tower.state = 'active'
+    runtime.tower.progress = 0
   }, [])
 
   useFrame((_, realDt) => {
@@ -287,8 +287,8 @@ export function Player({ model: Model = KaitoModel }: PlayerProps) {
 
     runtime.player.pos.copy(pos)
     runtime.player.facing = facing.current
+    runtime.player.interact = k.held.has('KeyE')
 
-    if (!store.mission.complete && tmp.set(t.x, 0, t.z).distanceTo(towerPos) < TOWER.reach) store.completeMission()
 
     // Throttled HUD sync (~10Hz), store ignores unchanged snapshots.
     a.hudTimer += dt

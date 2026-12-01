@@ -6,6 +6,7 @@ const CONTROLS: [string, string][] = [
   ['Right click', 'Dodge'],
   ['Shift', 'Supersprint (toggle)'],
   ['Q', 'Triplicate'],
+  ['E (hold)', 'Deactivate tower'],
   ['Esc', 'Release mouse / pause'],
 ]
 

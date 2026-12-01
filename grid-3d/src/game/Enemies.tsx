@@ -173,7 +173,8 @@ export function Enemies() {
       if (playing && dt > 0) {
         if (!e.alive) {
           e.respawnIn -= dt
-          if (e.respawnIn <= 0) {
+          // A deactivated tower frees the sector: no more drones.
+          if (e.respawnIn <= 0 && runtime.tower.state === 'active') {
             e.alive = true
             e.hp = ENEMY.hp
             e.pos.copy(e.home)

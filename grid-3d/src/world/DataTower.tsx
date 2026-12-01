@@ -1,0 +1,294 @@
+import { useMemo, useRef } from 'react'
+import { useFrame } from '@react-three/fiber'
+import { CuboidCollider, RigidBody } from '@react-three/rapier'
+import * as THREE from 'three'
+import { TOWER } from '../game/config'
+import { gameDt, runtime } from '../game/runtime'
+import { burst, emit, FX_COLORS } from '../game/fx'
+import { killEnemy } from '../game/combat'
+import { useGameStore } from '../store/gameStore'
+import { PALETTE } from './glow'
+
+const { radius: R, wall: WALL, height: H, chamberHeight: CH, doorAngle: DA, doorHeight: DH, plateRadius, holdTime } = TOWER
+const RI = R - WALL // inner radius
+const TOP_R = R * 0.85 // the shell tapers above the doorway
+const ARC = Math.PI * 2 - DA * 2 // shell arc that leaves the doorway open (centered on +Z, toward spawn)
+
+const RED = new THREE.Color('#ff2b2b')
+const CALM = new THREE.Color(PALETTE.cyan)
+const ORIGIN = new THREE.Vector3(...TOWER.position)
+
+/** Scrolling "data glyph" texture for the inner wall: dim characters on near-black, a few bright. */
+function glyphTexture(repeatY: number): THREE.CanvasTexture {
+  const size = 256, cell = 16
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#04070b'
+  ctx.fillRect(0, 0, size, size)
+  ctx.font = `bold ${cell - 3}px monospace`
+  ctx.textAlign = 'center'
+  const chars = '0123456789ABCDEF<>/\\=+:#'
+  for (let x = 0; x < size; x += cell)
+    for (let y = cell; y <= size; y += cell) {
+      if (Math.random() < 0.35) continue
+      ctx.fillStyle = `rgba(255,255,255,${Math.random() < 0.08 ? 1 : 0.15 + Math.random() * 0.35})`
+      ctx.fillText(chars[Math.floor(Math.random() * chars.length)], x + cell / 2, y - 3)
+    }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.wrapS = t.wrapT = THREE.RepeatWrapping
+  t.repeat.set(10, repeatY)
+  t.anisotropy = 8
+  return t
+}
+
+// Corruption aura: tileable value noise rising up the tower as additive flames.
+const auraVert = /* glsl */ `
+  varying vec2 vUv;
+  void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+`
+const auraFrag = /* glsl */ `
+  uniform float uTime;
+  uniform float uStrength;
+  uniform vec3 uColor;
+  varying vec2 vUv;
+  const float PERIOD = 24.0; // noise wraps around the cylinder with no seam
+  float hash(vec2 p) { p.x = mod(p.x, PERIOD); return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+  void main() {
+    vec2 p = vec2(vUv.x * PERIOD, vUv.y * 7.0 - uTime * 0.9);
+    float n = noise(p) * 0.6 + noise(p * vec2(1.0, 2.1) + 3.0) * 0.4;
+    float fade = smoothstep(0.0, 0.12, vUv.y) * (1.0 - smoothstep(0.55, 1.0, vUv.y));
+    float a = smoothstep(0.45, 0.9, n) * fade * uStrength;
+    gl_FragColor = vec4(uColor * a, a);
+  }
+`
+
+/**
+ * The corrupted tower at the heart of the forest. Walk in through the doorway,
+ * stand on the central plate and hold E to shut it down: the aura dies, the
+ * glow turns from red to calm cyan, and every drone in the sector is purged.
+ */
+export function DataTower() {
+  const glow = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), [])
+  const groundGlow = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false }), [])
+  const glyphLow = useMemo(() => glyphTexture(DH / 2), [])
+  const glyphHigh = useMemo(() => glyphTexture((CH - DH) / 2), [])
+  const glyphMat = useMemo(() => new THREE.MeshBasicMaterial({ map: glyphLow, side: THREE.BackSide, toneMapped: false }), [glyphLow])
+  const glyphMatHigh = useMemo(() => new THREE.MeshBasicMaterial({ map: glyphHigh, side: THREE.BackSide, toneMapped: false }), [glyphHigh])
+  const aura = useMemo(() => new THREE.ShaderMaterial({
+    vertexShader: auraVert, fragmentShader: auraFrag,
+    uniforms: { uTime: { value: 0 }, uStrength: { value: 1 }, uColor: { value: new THREE.Color() } },
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  }), [])
+  const beam = useRef<THREE.MeshBasicMaterial>(null)
+  const lightIn = useRef<THREE.PointLight>(null)
+  const lightTop = useRef<THREE.PointLight>(null)
+  const consoleRings = useRef<THREE.Group>(null)
+  const fx = useMemo(() => ({ calm: 0, rise: 0, moteT: 0, hud: 0, color: new THREE.Color(), pos: new THREE.Vector3(), vel: new THREE.Vector3() }), [])
+
+  useFrame(({ clock }, realDt) => {
+    const dt = gameDt(realDt)
+    const t = clock.elapsedTime
+    const tw = runtime.tower
+    const store = useGameStore.getState()
+    const playing = store.phase === 'playing'
+
+    // ---- Player interaction
+    const p = runtime.player.pos
+    const dist = Math.hypot(p.x - ORIGIN.x, p.z - ORIGIN.z)
+    const onPlate = playing && tw.state === 'active' && dist < plateRadius && Math.abs(p.y - 0.9) < 1
+    // Inside the chamber: new objective (setObjective is a no-op when unchanged).
+    if (playing && dist < RI - 0.2 && tw.state === 'active') store.setObjective('Stand on the core plate and hold E to deactivate the tower')
+    if (tw.state === 'active') {
+      tw.progress = onPlate && runtime.player.interact ? tw.progress + dt / holdTime : Math.max(0, tw.progress - (dt / holdTime) * 2)
+      if (tw.progress >= 1) deactivate()
+    }
+    fx.hud += realDt
+    if (fx.hud > 0.1) {
+      fx.hud = 0
+      store.setTowerPrompt({ visible: onPlate, progress: Math.round(Math.min(1, tw.progress) * 20) / 20 })
+    }
+
+    function deactivate() {
+      tw.state = 'off'
+      tw.progress = 1
+      fx.pos.set(ORIGIN.x, 1.5, ORIGIN.z)
+      burst(fx.pos, FX_COLORS.energy, 80, 9, 0.16)
+      runtime.shake = Math.max(runtime.shake, 0.8)
+      for (const e of runtime.enemies) if (e.alive) killEnemy(e)
+      store.completeMission()
+    }
+
+    // ---- Visual state: red & aura while active, calm cyan once off.
+    const off = tw.state === 'off'
+    fx.calm = THREE.MathUtils.damp(fx.calm, off ? 1 : 0, 1.2, realDt)
+    fx.rise = THREE.MathUtils.damp(fx.rise, off ? 1 : 0, 2, realDt)
+    const pulse = off ? 1 : 0.8 + Math.sin(t * 3) * 0.2 + tw.progress * 0.8
+    fx.color.copy(RED).lerp(CALM, fx.calm)
+    glow.color.copy(fx.color).multiplyScalar(2.6 * pulse)
+    groundGlow.color.copy(fx.color).multiplyScalar(2)
+    glyphMat.color.copy(fx.color).multiplyScalar(1.7)
+    glyphMatHigh.color.copy(glyphMat.color)
+    glyphLow.offset.y -= dt * 0.12
+    glyphHigh.offset.y = glyphLow.offset.y
+    aura.uniforms.uTime.value = t
+    aura.uniforms.uStrength.value = 1 - fx.calm
+    aura.uniforms.uColor.value.copy(fx.color).multiplyScalar(2.2)
+    if (beam.current) { beam.current.color.copy(fx.color).multiplyScalar(1.6); beam.current.opacity = 0.16 + Math.sin(t * 3) * 0.04 * (1 - fx.calm) }
+    lightIn.current?.color.copy(fx.color)
+    lightTop.current?.color.copy(fx.color)
+
+    // Console: rings spin (faster as you deactivate), then rise and fan out when done.
+    const cr = consoleRings.current
+    if (cr) {
+      cr.position.y = 1.5 + fx.rise * 2.5
+      cr.children.forEach((r, i) => {
+        r.rotation.x += dt * (0.6 + i * 0.4 + tw.progress * 4) * (i % 2 ? -1 : 1)
+        r.rotation.y += dt * (0.3 + i * 0.2)
+        r.scale.setScalar(1 + fx.rise * (1 + i * 0.6))
+      })
+    }
+
+    // Corruption motes drifting up around the base while active.
+    if (!off && dt > 0) {
+      fx.moteT += dt
+      while (fx.moteT > 0.06) {
+        fx.moteT -= 0.06
+        const a = Math.random() * Math.PI * 2, r = R + 0.6 + Math.random() * 2.5
+        fx.pos.set(ORIGIN.x + Math.sin(a) * r, Math.random() * 2, ORIGIN.z + Math.cos(a) * r)
+        fx.vel.set(0, 1.2 + Math.random() * 1.5, 0)
+        emit(fx.pos, fx.vel, 2.5, FX_COLORS.virus, 0.1, 0.2)
+      }
+    }
+  })
+
+  // Wall colliders: a ring of boxes with a gap at the doorway, plus a lintel over it.
+  const walls = useMemo(() => {
+    const n = 16, rm = R - WALL / 2, half = rm * Math.sin(Math.PI / n) * 1.05
+    const out: { pos: [number, number, number]; rot: number; half: [number, number, number] }[] = []
+    for (let i = 0; i < n; i++) {
+      const a = ((i + 0.5) / n) * Math.PI * 2
+      if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < DA) continue
+      out.push({ pos: [Math.sin(a) * rm, H / 2, Math.cos(a) * rm], rot: a, half: [half, H / 2, WALL / 2 + 0.1] })
+    }
+    out.push({ pos: [0, DH + (H - DH) / 2, rm], rot: 0, half: [R * Math.sin(DA) + 0.2, (H - DH) / 2, WALL / 2 + 0.1] })
+    return out
+  }, [])
+
+  // Outer light channels, skipping the doorway; they follow the taper.
+  const channels = useMemo(() => {
+    const out: number[] = []
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + Math.PI / 12
+      if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > DA + 0.15) out.push(a)
+    }
+    return out
+  }, [])
+  const taper = Math.atan((R - TOP_R) / (H - DH))
+  const radiusAt = (y: number) => (y <= DH ? R : R - ((y - DH) / (H - DH)) * (R - TOP_R))
+
+  return (
+    <group position={TOWER.position}>
+      <RigidBody type="fixed" colliders={false}>
+        {walls.map((w, i) => <CuboidCollider key={i} args={w.half} position={w.pos} rotation={[0, w.rot, 0]} />)}
+      </RigidBody>
+
+      {/* ---- Outside: pale monolith with a doorway facing the spawn ---- */}
+      <mesh position={[0, DH / 2, 0]}>
+        <cylinderGeometry args={[R, R, DH, 64, 1, true, DA, ARC]} />
+        <meshStandardMaterial color="#d3d9de" roughness={0.35} metalness={0.1} />
+      </mesh>
+      <mesh position={[0, DH + (H - DH) / 2, 0]}>
+        <cylinderGeometry args={[TOP_R, R, H - DH, 64, 1, true]} />
+        <meshStandardMaterial color="#d3d9de" roughness={0.35} metalness={0.1} />
+      </mesh>
+      <mesh position={[0, H, 0]} scale={[1, 0.45, 1]}>
+        <sphereGeometry args={[TOP_R, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2]} />
+        <meshStandardMaterial color="#d3d9de" roughness={0.35} metalness={0.1} />
+      </mesh>
+      {/* Door jambs (wall thickness) + glowing frame */}
+      {[-1, 1].map((s) => (
+        <group key={s} rotation={[0, s * DA, 0]}>
+          <mesh position={[0, DH / 2, R - WALL / 2]}><boxGeometry args={[0.06, DH, WALL]} /><meshStandardMaterial color="#aab3ba" roughness={0.4} /></mesh>
+          <mesh position={[0, DH / 2, R + 0.01]} material={glow}><boxGeometry args={[0.07, DH, 0.03]} /></mesh>
+        </group>
+      ))}
+      <mesh position={[0, DH, R * Math.cos(DA) + 0.05]} material={glow}><boxGeometry args={[2 * R * Math.sin(DA) + 0.1, 0.07, 0.03]} /></mesh>
+
+      {/* Vertical light channels and horizontal bands */}
+      {channels.map((a) => {
+        const y = DH + (H - DH) / 2
+        return (
+          <group key={a} rotation={[0, a, 0]}>
+            <mesh position={[0, y, radiusAt(y) + 0.02]} rotation={[-taper, 0, 0]} material={glow}><boxGeometry args={[0.07, H - DH - 1.5, 0.03]} /></mesh>
+          </group>
+        )
+      })}
+      {[DH + 0.4, 12, 20, 26].map((y) => (
+        <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} material={glow}>
+          <torusGeometry args={[radiusAt(y) + 0.02, 0.035, 4, 96]} />
+        </mesh>
+      ))}
+
+      {/* Corruption aura */}
+      <mesh position={[0, (H + 4) / 2, 0]} material={aura}>
+        <cylinderGeometry args={[TOP_R + 1.2, R + 1.0, H + 4, 64, 1, true]} />
+      </mesh>
+
+      {/* Ground rings around the base */}
+      {[9, 12, 16].map((r, i) => (
+        <mesh key={r} position={[0, 0.05 + i * 0.01, 0]} rotation={[-Math.PI / 2, 0, i * 0.3]} material={groundGlow}>
+          <ringGeometry args={[r - 0.12, r, 64]} />
+        </mesh>
+      ))}
+
+      {/* Sky beam: visible from anywhere in the forest */}
+      <mesh position={[0, H + 62, 0]}>
+        <cylinderGeometry args={[0.6, 1.4, 120, 16, 1, true]} />
+        <meshBasicMaterial ref={beam} toneMapped={false} transparent opacity={0.16} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} fog={false} />
+      </mesh>
+      <pointLight ref={lightTop} position={[0, H + 3, 0]} intensity={400} distance={70} />
+
+      {/* ---- Inside: glyph-covered chamber, floor rings, central plate + console ---- */}
+      <mesh position={[0, DH / 2, 0]} material={glyphMat}>
+        <cylinderGeometry args={[RI, RI, DH, 64, 1, true, DA, ARC]} />
+      </mesh>
+      <mesh position={[0, DH + (CH - DH) / 2, 0]} material={glyphMatHigh}>
+        <cylinderGeometry args={[RI, RI, CH - DH, 64, 1, true]} />
+      </mesh>
+      {/* The shaft above the chamber fades into darkness */}
+      <mesh position={[0, CH + (H - CH) / 2, 0]}>
+        <cylinderGeometry args={[TOP_R - WALL, RI, H - CH, 64, 1, true]} />
+        <meshBasicMaterial color="#010204" side={THREE.BackSide} />
+      </mesh>
+      <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <circleGeometry args={[RI, 64]} />
+        <meshStandardMaterial color="#0a0e13" roughness={0.3} metalness={0.6} />
+      </mesh>
+      {[plateRadius, 2.4, 3.3].map((r) => (
+        <mesh key={r} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} material={glow}>
+          <ringGeometry args={[r - 0.04, r, 64]} />
+        </mesh>
+      ))}
+      {/* Spokes on the plate */}
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <mesh key={i} position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, (i / 6) * Math.PI * 2]} material={glow}>
+          <planeGeometry args={[0.04, plateRadius * 2 - 0.3]} />
+        </mesh>
+      ))}
+      <group ref={consoleRings} position={[0, 1.5, 0]}>
+        {[0.85, 0.62, 0.4].map((r) => (
+          <mesh key={r} material={glow}><torusGeometry args={[r, 0.02, 6, 64]} /></mesh>
+        ))}
+        <mesh material={glow}><octahedronGeometry args={[0.14, 0]} /></mesh>
+      </group>
+      <pointLight ref={lightIn} position={[0, 3, 0]} intensity={40} distance={14} />
+    </group>
+  )
+}

@@ -2,7 +2,7 @@ import { Environment, Lightformer } from '@react-three/drei'
 import { Ground } from './Ground'
 import { Forest } from './Forest'
 import { DataBlocks } from './DataBlocks'
-import { CoreSpire } from './CoreSpire'
+import { DataTower } from './DataTower'
 import { DataParticles } from './DataParticles'
 import { Sky } from './Sky'
 import { Effects } from './Effects'
@@ -31,7 +31,7 @@ export function World() {
       <Ground />
       <Forest />
       <DataBlocks />
-      <CoreSpire />
+      <DataTower />
       <DataParticles />
       <Effects />
     </>

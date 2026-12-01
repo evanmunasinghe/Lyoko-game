@@ -47,10 +47,13 @@ export function damageEnemy(e: EnemyState, atk: AttackDef, nx: number, nz: numbe
   e.mode = 'move'
   // Heavier hits throw more, faster sparks.
   burst(e.pos, FX_COLORS.spark, 14 + atk.damage * 6, 6 + atk.knock * 0.3)
-  if (e.hp <= 0) {
-    e.alive = false
-    e.respawnIn = ENEMY.respawn
-    burst(e.pos, FX_COLORS.virus, 40, 9, 0.18)
-    useGameStore.getState().addKill()
-  }
+  if (e.hp <= 0) killEnemy(e)
+}
+
+export function killEnemy(e: EnemyState): void {
+  e.alive = false
+  e.hp = 0
+  e.respawnIn = ENEMY.respawn
+  burst(e.pos, FX_COLORS.virus, 40, 9, 0.18)
+  useGameStore.getState().addKill()
 }

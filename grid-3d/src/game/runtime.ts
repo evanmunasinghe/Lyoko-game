@@ -28,6 +28,11 @@ export const runtime = {
     facing: 0,
     knock: new THREE.Vector3(), // pushback from enemy hits, decays
     invuln: 0, // seconds of invulnerability left (dodge, after being hit)
+    interact: false, // E held
+  },
+  tower: {
+    state: 'active' as 'active' | 'off',
+    progress: 0, // 0..1 while holding E on the plate
   },
   hitStop: 0, // freeze-frame seconds left: game systems skip time while > 0
   shake: 0, // camera shake strength, decays

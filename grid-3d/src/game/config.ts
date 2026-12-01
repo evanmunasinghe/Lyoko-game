@@ -25,7 +25,14 @@ export const SPAWN = { x: 0, y: 2, z: 10 } as const
 
 export const TOWER = {
   position: [0, 0, -90] as [number, number, number],
-  reach: 14, // distance that counts as "arrived"
+  radius: 4.5, // outer shell
+  wall: 0.4, // shell thickness
+  height: 30,
+  chamberHeight: 12, // interior glyph wall; above it the shaft fades into darkness
+  doorAngle: 0.39, // half-width of the doorway, radians around the shell (~3.4 m wide)
+  doorHeight: 3.4,
+  plateRadius: 1.5, // stand within this of the center to deactivate
+  holdTime: 2.5, // seconds holding E
 } as const
 
 export const WORLD_SIZE = 200 // half-extent of the ground
