@@ -39,9 +39,9 @@ function useShieldMaterial() {
   return useMemo(() => new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uColor: { value: hdr(PALETTE.amber, 2.5) }, uFade: { value: 0 } },
     vertexShader: /* glsl */ `
-      varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      varying vec3 vN; varying vec3 vV; varying vec3 vP; varying vec2 vUv;
       void main() {
-        vP = position;
+        vP = position; vUv = uv;
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         vN = normalize(normalMatrix * normal);
         vV = normalize(-mv.xyz);
@@ -49,23 +49,26 @@ function useShieldMaterial() {
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime; uniform vec3 uColor; uniform float uFade;
-      varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      varying vec3 vN; varying vec3 vV; varying vec3 vP; varying vec2 vUv;
       float hexEdge(vec2 p) {
-        p *= 7.0;
         vec2 r = vec2(1.0, 1.732);
         vec2 a = mod(p, r) - r * 0.5;
         vec2 b = mod(p - r * 0.5, r) - r * 0.5;
         vec2 g = dot(a, a) < dot(b, b) ? a : b;
         vec2 q = abs(g);
         float d = max(q.x * 0.866 + q.y * 0.5, q.y);
-        return smoothstep(0.40, 0.48, d);
+        float w = max(fwidth(d) * 1.5, 0.02); // anti-alias: never thinner than a pixel
+        return smoothstep(0.48 - w, 0.48, d);
       }
       void main() {
         float rim = pow(1.0 - abs(dot(vN, vV)), 2.5);
-        vec2 uv = vec2(atan(vP.x, vP.z), vP.y * 1.4 + uTime * 0.15);
-        float hex = hexEdge(uv);
+        // Mesh UVs, not atan(): atan(0,0) at the poles is undefined (NaN -> bloom smears it over the screen).
+        // 44 is an integer number of hex columns, so the seam tiles cleanly.
+        vec2 uv = vec2(vUv.x * 44.0, (vP.y * 1.4 + uTime * 0.15) * 7.0);
+        float pole = 1.0 - smoothstep(0.6, 0.9, abs(vP.y) / 1.05); // cells collapse near the poles: fade out
+        float hex = hexEdge(uv) * pole;
         float pulse = 0.6 + 0.4 * sin(uTime * 6.0 - vP.y * 8.0);
-        float a = (rim * 0.9 + hex * 0.22 * pulse + 0.03) * uFade;
+        float a = min((rim * 0.9 + hex * 0.22 * pulse + 0.03) * uFade, 1.0);
         gl_FragColor = vec4(uColor * a, a);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false,

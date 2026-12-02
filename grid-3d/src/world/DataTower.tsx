@@ -43,6 +43,52 @@ function glyphTexture(repeatY: number): THREE.CanvasTexture {
   return t
 }
 
+/** Floor circuit: radial traces with jogs and end nodes, plus dashed arcs. White on black, drawn additive. */
+function circuitTexture(): THREE.CanvasTexture {
+  const s = 512, c = document.createElement('canvas')
+  c.width = c.height = s
+  const ctx = c.getContext('2d')!
+  ctx.fillStyle = '#000'
+  ctx.fillRect(0, 0, s, s)
+  ctx.translate(s / 2, s / 2)
+  const px = s / 2 / RI // pixels per meter
+  ctx.strokeStyle = ctx.fillStyle = 'rgba(255,255,255,0.7)'
+  ctx.lineWidth = 2
+  for (let i = 0; i < 36; i++) {
+    const a = (i / 36) * Math.PI * 2, jog = (i % 2 ? 1 : -1) * 0.08
+    const r0 = (2.5 + (i % 3) * 0.1) * px, rj = r0 + 0.25 * px, r1 = (RI - 0.2 - (i % 4) * 0.2) * px
+    ctx.beginPath()
+    ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0)
+    ctx.lineTo(Math.cos(a) * rj, Math.sin(a) * rj)
+    ctx.lineTo(Math.cos(a + jog) * (rj + 0.25 * px), Math.sin(a + jog) * (rj + 0.25 * px))
+    ctx.lineTo(Math.cos(a + jog) * r1, Math.sin(a + jog) * r1)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(Math.cos(a + jog) * r1, Math.sin(a + jog) * r1, 4, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.setLineDash([10, 14])
+  for (const r of [2.1, 3.65]) { ctx.beginPath(); ctx.arc(0, 0, r * px, 0, Math.PI * 2); ctx.stroke() }
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 8
+  return t
+}
+
+/** Vertical alpha gradient: opaque at the bottom, fading out toward the top. */
+function fadeTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas')
+  c.width = 1; c.height = 64
+  const ctx = c.getContext('2d')!
+  const g = ctx.createLinearGradient(0, 64, 0, 0)
+  g.addColorStop(0, '#fff'); g.addColorStop(0.15, '#aaa'); g.addColorStop(1, '#000')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, 1, 64)
+  return new THREE.CanvasTexture(c)
+}
+
+const PROGRESS_SEGS = 64
+
 // Corruption aura: tileable value noise rising up the tower as additive flames.
 const auraVert = /* glsl */ `
   varying vec2 vUv;
@@ -86,6 +132,13 @@ export function DataTower() {
     uniforms: { uTime: { value: 0 }, uStrength: { value: 1 }, uColor: { value: new THREE.Color() } },
     transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
   }), [])
+  const additive = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false } as const
+  const circuitMat = useMemo(() => new THREE.MeshBasicMaterial({ map: circuitTexture(), ...additive }), [])
+  const columnTex = useMemo(() => { const t = glyphTexture(CH / 2); t.repeat.set(4, CH / 3); return t }, [])
+  const columnMat = useMemo(() => new THREE.MeshBasicMaterial({ map: columnTex, alphaMap: fadeTexture(), side: THREE.DoubleSide, opacity: 0.55, ...additive }), [columnTex])
+  const progressMat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), [])
+  const progressGeo = useMemo(() => new THREE.RingGeometry(1.72, 1.92, PROGRESS_SEGS, 1, Math.PI / 2, Math.PI * 2), [])
+  const ribMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0b1118', roughness: 0.35, metalness: 0.8 }), [])
   const beam = useRef<THREE.MeshBasicMaterial>(null)
   const lightIn = useRef<THREE.PointLight>(null)
   const lightTop = useRef<THREE.PointLight>(null)
@@ -137,6 +190,12 @@ export function DataTower() {
     glyphMatHigh.color.copy(glyphMat.color)
     glyphLow.offset.y -= dt * 0.12
     glyphHigh.offset.y = glyphLow.offset.y
+    circuitMat.color.copy(fx.color).multiplyScalar(1.3 * pulse)
+    columnMat.color.copy(fx.color).multiplyScalar(1.4 + tw.progress * 2)
+    columnTex.offset.y -= dt * (0.35 + tw.progress * 2) // data streams up the core, faster as it shuts down
+    progressMat.color.copy(fx.color).multiplyScalar(4)
+    progressGeo.setDrawRange(0, Math.round(Math.min(1, tw.progress) * PROGRESS_SEGS) * 6)
+    if (lightIn.current) lightIn.current.intensity = 40 + tw.progress * 60
     aura.uniforms.uTime.value = t
     aura.uniforms.uStrength.value = 1 - fx.calm
     aura.uniforms.uColor.value.copy(fx.color).multiplyScalar(2.2)
@@ -187,6 +246,15 @@ export function DataTower() {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + Math.PI / 12
       if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > DA + 0.15) out.push(a)
+    }
+    return out
+  }, [])
+  // Interior ribs, skipping the doorway.
+  const ribs = useMemo(() => {
+    const out: number[] = []
+    for (let i = 0; i < 14; i++) {
+      const a = ((i + 0.5) / 14) * Math.PI * 2
+      if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > DA + 0.12) out.push(a)
     }
     return out
   }, [])
@@ -282,6 +350,32 @@ export function DataTower() {
           <planeGeometry args={[0.04, plateRadius * 2 - 0.3]} />
         </mesh>
       ))}
+      {/* Circuit traces across the floor */}
+      <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]} material={circuitMat}>
+        <circleGeometry args={[RI, 64]} />
+      </mesh>
+      {/* Progress arc: fills around the plate while E is held */}
+      <mesh position={[0, 0.035, 0]} rotation={[-Math.PI / 2, 0, 0]} geometry={progressGeo} material={progressMat} />
+      {/* Glow seam where floor meets wall, open at the doorway */}
+      <mesh position={[0, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]} material={glow}>
+        <ringGeometry args={[RI - 0.06, RI, 64, 1, Math.PI * 1.5 + DA, Math.PI * 2 - DA * 2]} />
+      </mesh>
+      {/* Wall ribs with a light strip each, and bands above the doorway and at the chamber top */}
+      {ribs.map((a) => (
+        <group key={a} rotation={[0, a, 0]}>
+          <mesh position={[0, CH / 2, RI - 0.1]} material={ribMat}><boxGeometry args={[0.28, CH, 0.2]} /></mesh>
+          <mesh position={[0, CH / 2, RI - 0.21]} material={glow}><boxGeometry args={[0.04, CH - 0.6, 0.02]} /></mesh>
+        </group>
+      ))}
+      {[DH + 0.25, CH - 0.15].map((y) => (
+        <mesh key={y} position={[0, y, 0]} rotation={[Math.PI / 2, 0, 0]} material={glow}>
+          <torusGeometry args={[RI - 0.22, 0.03, 4, 96]} />
+        </mesh>
+      ))}
+      {/* Holographic data column rising from the plate */}
+      <mesh position={[0, CH / 2, 0]} material={columnMat}>
+        <cylinderGeometry args={[plateRadius, plateRadius, CH, 48, 1, true]} />
+      </mesh>
       <group ref={consoleRings} position={[0, 1.5, 0]}>
         {[0.85, 0.62, 0.4].map((r) => (
           <mesh key={r} material={glow}><torusGeometry args={[r, 0.02, 6, 64]} /></mesh>
