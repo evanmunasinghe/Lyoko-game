@@ -12,6 +12,9 @@ import { useGameStore } from '../store/gameStore'
 const M = (name: string) => `/models/${name}.glb`
 const MODELS = ['fir', 'boulder_01', 'boulder_02', 'tree_stump_01', 'dead_tree_trunk', 'shrub_02', 'shrub_03', 'fern_02']
 MODELS.forEach((n) => useGLTF.preload(M(n)))
+// Simplified copies drawn for far-away chunks (scripts/make-lod.mjs).
+const LOD = (name: string) => `/models/${name}_lod.glb`
+;['fir', 'boulder_01', 'boulder_02', 'tree_stump_01', 'dead_tree_trunk'].forEach((n) => useGLTF.preload(LOD(n)))
 
 const near = (x: number, z: number, c: { x: number; z: number }, r: number) => Math.hypot(x - c.x, z - c.z) < r
 
@@ -75,12 +78,12 @@ export function Forest() {
 
   return (
     <>
-      <Scatter url={M('fir')} items={firs} />
+      <Scatter url={M('fir')} lodUrl={LOD('fir')} items={firs} />
       <CanopyShadows items={firs} />
-      <Scatter url={M('boulder_01')} items={set.boulders1} castShadow />
-      <Scatter url={M('boulder_02')} items={set.boulders2} castShadow />
-      <Scatter url={M('tree_stump_01')} items={set.stumps} castShadow />
-      <Scatter url={M('dead_tree_trunk')} items={set.logs} castShadow />
+      <Scatter url={M('boulder_01')} lodUrl={LOD('boulder_01')} items={set.boulders1} castShadow />
+      <Scatter url={M('boulder_02')} lodUrl={LOD('boulder_02')} items={set.boulders2} castShadow />
+      <Scatter url={M('tree_stump_01')} lodUrl={LOD('tree_stump_01')} items={set.stumps} castShadow />
+      <Scatter url={M('dead_tree_trunk')} lodUrl={LOD('dead_tree_trunk')} items={set.logs} castShadow />
       <Scatter url={M('shrub_02')} items={set.shrubs2} />
       <Scatter url={M('shrub_03')} items={set.shrubs3} />
       <Scatter url={M('fern_02')} items={set.ferns} />

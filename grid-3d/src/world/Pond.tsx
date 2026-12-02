@@ -107,7 +107,7 @@ export function Pond() {
       </mesh>
       <primitive object={pads} />
       <primitive object={reeds} />
-      <Scatter url="/models/boulder_02.glb" items={rocks} castShadow />
+      <Scatter url="/models/boulder_02.glb" lodUrl="/models/boulder_02_lod.glb" items={rocks} castShadow />
     </group>
   )
 }

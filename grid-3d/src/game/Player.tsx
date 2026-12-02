@@ -125,6 +125,8 @@ export function Player({ character }: PlayerProps) {
   const Model = MODELS[character]
   const vesper = character === 'vesper'
   const camera = useThree((st) => st.camera)
+  const gl = useThree((st) => st.gl)
+  const scene = useThree((st) => st.scene)
   const body = useRef<RapierRigidBody>(null)
   const visual = useRef<THREE.Group>(null)
   useCastShadow(visual)
@@ -454,6 +456,20 @@ export function Player({ character }: PlayerProps) {
     if (!import.meta.env.DEV) return
     ;(window as unknown as { __dev: object }).__dev = {
       store: useGameStore,
+      /** Per-frame render stats, plus the heaviest meshes in the scene by triangles × instances. */
+      stats() {
+        const heavy: { name: string; tris: number; inst: number; total: number; shadow: boolean }[] = []
+        scene.traverse((o) => {
+          const m = o as THREE.Mesh
+          if (!m.isMesh || !m.visible) return
+          const g = m.geometry
+          const tris = (g.index ? g.index.count : g.getAttribute('position').count) / 3
+          const inst = (m as THREE.InstancedMesh).isInstancedMesh ? (m as THREE.InstancedMesh).count : 1
+          heavy.push({ name: m.name || (m.parent?.name ?? '') || m.type, tris: Math.round(tris), inst, total: Math.round(tris * inst), shadow: m.castShadow })
+        })
+        heavy.sort((x, y) => y.total - x.total)
+        return { render: { ...gl.info.render }, heavy: heavy.slice(0, 12) }
+      },
       tp(x: number, z: number, yaw = 0, pitch = 0.35) {
         body.current?.setTranslation({ x, y: 0.9, z }, true)
         runtime.player.pos.set(x, 0.9, z)
