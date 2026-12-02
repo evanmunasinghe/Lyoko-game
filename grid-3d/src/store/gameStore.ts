@@ -38,6 +38,7 @@ export interface TowerPrompt {
 /** Online match, with server times converted to local Date.now() ms. */
 export interface MatchState {
   id: number
+  startAt: number
   endsAt: number
   over: boolean
   winner: string | null
@@ -53,6 +54,7 @@ export interface RosterEntry {
   kills: number
   deaths: number
   points: number
+  streak: number
 }
 
 interface GameState extends HudSync {
@@ -75,6 +77,7 @@ interface GameState extends HudSync {
   toggleQuality: () => void
   completeMission: () => void
   damage: (amount: number) => void
+  heal: () => void
   addKill: () => void
   syncHud: (hud: HudSync) => void
   restart: () => void
@@ -147,6 +150,7 @@ export const useGameStore = create<GameState>()((set, get) => ({
       if (health === 0) sfx.death()
       return { health, hitAt: performance.now(), phase: health === 0 ? 'gameover' : s.phase }
     }),
+  heal: () => set((s) => ({ health: s.maxHealth })),
   addKill: () => set((s) => ({ kills: s.kills + 1 })),
   syncHud: (hud) => {
     const s = get()

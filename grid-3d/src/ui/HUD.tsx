@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useGameStore, type AbilityId } from '../store/gameStore'
-import { CHARACTERS, PVP } from '../game/config'
+import { BOUNTY, CHARACTERS, PVP, RELICS } from '../game/config'
 import { net } from '../net/net'
+import { activeBuff, runtime, screenAngle } from '../game/runtime'
+import { zoneState } from '../world/CursedZone'
 
 function Meter({ label, value, max, variant }: { label: string; value: number; max: number; variant: 'health' | 'energy' }) {
   return (
@@ -27,14 +29,44 @@ function AbilitySlot({ id, keyLabel, name }: { id: AbilityId; keyLabel: string; 
 }
 
 /** Online: K/D for everyone in the room plus the latest kills. */
-/** Re-render every second, for countdowns. */
-export function useSecondTick(): number {
+/** Re-render every `ms` (default 1s), for countdowns and polled runtime state. */
+export function useSecondTick(ms = 1000): number {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
-    const iv = setInterval(() => setNow(Date.now()), 1000)
+    const iv = setInterval(() => setNow(Date.now()), ms)
     return () => clearInterval(iv)
-  }, [])
+  }, [ms])
   return now
+}
+
+/** Online extras: active relic timer, cursed zone compass, and the hunted warning. */
+function OnlineStatus() {
+  useSecondTick(250)
+  const me = useGameStore((s) => s.roster.find((p) => p.id === net.id))
+  const match = useGameStore((s) => s.match)
+  const buff = activeBuff()
+  const z = zoneState, p = runtime.player.pos
+  const dist = Math.hypot(z.x - p.x, z.z - p.z)
+  const arrow = screenAngle(Math.atan2(z.x - p.x, z.z - p.z))
+  return (
+    <div className="hud__online">
+      {match && !match.over && (
+        <div className={`zone-chip zone-chip--${z.status}`}>
+          <i className="zone-chip__arrow" style={{ transform: `rotate(${arrow}deg)` }}>▲</i>
+          <span>
+            <b>Cursed zone</b> · {z.status === 'mine' ? `holding ${Math.round(z.progress * 100)}%` : z.status === 'contested' ? 'contested!' : `${Math.round(dist)} m`}
+            <small>moves in {clock(z.movesIn)}</small>
+          </span>
+        </div>
+      )}
+      {buff && runtime.buff && (
+        <div className="buff-chip" style={{ ['--c' as string]: RELICS.kinds[buff].color }}>
+          {RELICS.kinds[buff].name} <b>{Math.ceil((runtime.buff.until - performance.now()) / 1000)}s</b>
+        </div>
+      )}
+      {me && me.streak >= BOUNTY.streak && <div className="hunted-banner">☠ YOU ARE HUNTED · {me.streak} streak · bounty +{BOUNTY.points}</div>}
+    </div>
+  )
 }
 
 export const clock = (ms: number) => {
@@ -54,12 +86,12 @@ function Scoreboard() {
         <span>ARENA · {roster.length}/10</span>
         {match && !match.over && <b className="match-timer">{clock(match.endsAt - now)}</b>}
       </div>
-      <p className="scoreboard__goal">First to {PVP.scoreLimit}: kills and holding the tower score points</p>
+      <p className="scoreboard__goal">First to {PVP.scoreLimit}: kills, bounties, the tower and the cursed zone score</p>
       <table className="scoreboard">
         <thead><tr><th>Player</th><th>PTS</th><th>K</th><th>D</th></tr></thead>
         <tbody>
           {sorted.map((p) => (
-            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td>{p.name}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
+            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td>{p.name}{p.streak >= BOUNTY.streak && <span className="streak"> ☠{p.streak}</span>}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
           ))}
         </tbody>
       </table>
@@ -143,6 +175,7 @@ export function HUD() {
       </section>
 
       <TowerPrompt />
+      {online && <OnlineStatus />}
       <div className="crosshair" />
       <CombatFeedback />
     </div>

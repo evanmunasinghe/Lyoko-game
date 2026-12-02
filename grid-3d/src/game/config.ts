@@ -28,7 +28,7 @@ export const PVP = {
   katanaDamage: 14, // per combo point: 14 / 14 / 28
   dartDamage: 6,
   respawn: 3, // seconds
-  scoreLimit: 15, // must match the relay's SCORE_LIMIT (worker/index.js)
+  scoreLimit: 20, // must match the relay's SCORE_LIMIT (worker/index.js)
   spawns: [
     { x: 0, y: 2, z: 10 }, { x: 20, y: 2, z: 0 }, { x: -20, y: 2, z: 0 },
     { x: 15, y: 2, z: -35 }, { x: -15, y: 2, z: -35 }, { x: 0, y: 2, z: -60 },
@@ -47,6 +47,31 @@ export const TOWER = {
   holdTime: 2.5, // seconds holding E
   scoreEvery: 5, // online: seconds of holding the chamber alone per point
 } as const
+
+export type RelicKind = 'rage' | 'ghost' | 'haste' | 'mend'
+
+/** Online power-ups. Slots and respawn are decided by the relay (RELIC_SLOTS must match spots.length). */
+export const RELICS = {
+  spots: [[30, 15], [-30, 20], [62, -20], [-78, -12], [25, -112], [-32, -118]] as [number, number][],
+  pickupRadius: 1.6,
+  kinds: {
+    rage: { name: 'Bloodrage', color: '#ff2a2a', duration: 12, damage: 1.5 },
+    ghost: { name: 'Ghost', color: '#b9a8ff', duration: 10 },
+    haste: { name: 'Haste', color: '#ffd23a', duration: 10, speed: 1.4 },
+    mend: { name: 'Mend', color: '#3cffb1', duration: 0 },
+  } as Record<RelicKind, { name: string; color: string; duration: number; damage?: number; speed?: number }>,
+}
+
+/** Kill streaks: at `streak` kills in a row you're hunted; ending it pays `points` extra (match the relay). */
+export const BOUNTY = { streak: 3, points: 2 } as const
+
+/** Online: a cursed capture zone that jumps between clearings. Spot = f(match id, time), same for everyone. */
+export const ZONE = {
+  spots: [[0, -25], [55, 5], [-55, 10], [72, -60], [40, -100], [-60, -105], [0, 40], [-85, -25]] as [number, number][],
+  radius: 8,
+  moveEvery: 60, // seconds
+  scoreEvery: 5, // seconds alone inside per point
+}
 
 /** Circular boundary wall around the whole forest (forest ring is centered on the same point, max radius 144). */
 export const ARENA = { center: [0, -40] as [number, number], radius: 150, wallHeight: 14 } as const

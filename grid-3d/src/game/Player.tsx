@@ -9,10 +9,10 @@ import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, ARENA, COMBO, MAP, PLAYER, PVP, SPAWN, VESPER, type CharacterId } from './config'
+import { ABILITY, ARENA, COMBO, MAP, PLAYER, PVP, RELICS, SPAWN, VESPER, type CharacterId } from './config'
 import { net, send, sendState } from '../net/net'
 import { fireDart, resetDarts } from './Darts'
-import { ATTACKER, gameDt, runtime } from './runtime'
+import { activeBuff, ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
 import { emit, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
@@ -320,7 +320,7 @@ export function Player({ character }: PlayerProps) {
 
     // Attacks commit you: barely any steering, plus a step-in lunge during the cut.
     const wading = Math.hypot(t.x - MAP.pond.x, t.z - MAP.pond.z) < MAP.pond.r && t.y < 1.5
-    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1)
+    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1)
     let pushX = 0, pushZ = 0
     if (attacking) {
       const cur = COMBO[a.combo]

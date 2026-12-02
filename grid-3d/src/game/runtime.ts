@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { AnimState } from '../characters/types'
+import type { RelicKind } from './config'
 
 // Shared per-frame game state. Plain mutable objects, never React state:
 // systems (player, clones, enemies, fx) read and write this every frame
@@ -53,6 +54,14 @@ export const runtime = {
   clones: [] as CloneView[], // Kaito's live clones (Clones.tsx), empty for Vesper
   cameraYaw: 0, // for sound panning and the damage-direction indicator
   swingCounter: 0, // unique id generator for swings
+  buff: null as { kind: RelicKind; until: number } | null, // online relic effect (performance.now() ms)
+}
+
+/** The active relic buff, or null once it has run out. */
+export function activeBuff(): RelicKind | null {
+  const b = runtime.buff
+  if (b && performance.now() > b.until) runtime.buff = null
+  return runtime.buff?.kind ?? null
 }
 
 /** Attacker ids for one-hit-per-swing bookkeeping. */

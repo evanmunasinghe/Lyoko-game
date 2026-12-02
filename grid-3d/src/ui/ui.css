@@ -308,3 +308,29 @@ kbd {
   .title-screen, .title, .embers i { animation: none; }
 }
 .overlay input { font-family: system-ui, sans-serif; }
+
+/* Online PvP extras: zone compass, relic buff, hunted warning */
+.hud__online { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.zone-chip {
+  --c: #ff3a7a; display: flex; align-items: center; gap: 10px; padding: 6px 14px;
+  background: var(--panel); border: 1px solid var(--c); font-size: 13px; letter-spacing: 0.06em;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--c) 40%, transparent);
+}
+.zone-chip b { color: var(--c); text-transform: uppercase; letter-spacing: 0.15em; font-size: 11px; }
+.zone-chip small { display: block; font-size: 10px; color: var(--muted); letter-spacing: 0.15em; text-transform: uppercase; }
+.zone-chip__arrow { display: inline-block; font-style: normal; color: var(--c); font-size: 16px; transition: transform 0.2s; }
+.zone-chip--mine { --c: #3cffb1; }
+.zone-chip--theirs { --c: #ff7a20; }
+.zone-chip--contested { --c: #ff2030; }
+.buff-chip {
+  padding: 4px 12px; font-size: 12px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--c);
+  border: 1px solid var(--c); background: rgba(0, 0, 0, 0.55); box-shadow: 0 0 14px color-mix(in srgb, var(--c) 55%, transparent);
+}
+.buff-chip b { color: #fff; margin-left: 6px; }
+.hunted-banner {
+  padding: 6px 16px; font-size: 12px; letter-spacing: 0.2em; color: #fff; background: rgba(160, 0, 16, 0.75);
+  border: 1px solid #ff2a36; animation: huntpulse 1s ease-in-out infinite;
+}
+@keyframes huntpulse { 50% { box-shadow: 0 0 22px rgba(255, 30, 40, 0.9); } }
+.nametag__hunted { display: block; color: #ff3a44; font-size: 11px; letter-spacing: 0.12em; }
+.scoreboard .streak { color: #ff5a64; font-size: 11px; }

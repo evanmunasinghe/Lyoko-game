@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { newAnimState, type AnimState } from '../characters/types'
-import type { CharacterId } from '../game/config'
-import { runtime } from '../game/runtime'
+import { BOUNTY, RELICS, type CharacterId, type RelicKind } from '../game/config'
+import { activeBuff, runtime } from '../game/runtime'
 import { fireDart } from '../game/Darts'
 import { burst, FX_COLORS } from '../game/fx'
 import { spawnDamageNumber } from '../game/DamageNumbers'
@@ -21,6 +21,7 @@ const SERVER_URL: string = import.meta.env.VITE_SERVER_URL
 export interface Remote extends Interpolated {
   id: number
   hp: number
+  buff: RelicKind | null // their active relic effect, from state packets
   dead: boolean // hidden until their next state packet (sent after they respawn)
   lastSwing: number[] // per attacker: last swing id that hit this player
 }
@@ -30,6 +31,7 @@ export const net = {
   id: 0,
   ws: null as WebSocket | null,
   remotes: new Map<number, Remote>(),
+  relics: [] as { kind: RelicKind; readyAt: number }[], // readyAt in local Date.now() ms
 }
 
 export function send(m: object): void {
@@ -39,7 +41,7 @@ export function send(m: object): void {
 export function remote(id: number): Remote {
   let r = net.remotes.get(id)
   if (!r) {
-    r = { id, pos: new THREE.Vector3(0, -100, 0), facing: 0, snaps: [], clock: NaN, clones: newClones(), anim: newAnimState(), hp: 100, dead: false, lastSwing: [-1, -1, -1] }
+    r = { id, pos: new THREE.Vector3(0, -100, 0), facing: 0, snaps: [], clock: NaN, clones: newClones(), anim: newAnimState(), hp: 100, buff: null, dead: false, lastSwing: [-1, -1, -1] }
     net.remotes.set(id, r)
   }
   return r
@@ -89,6 +91,8 @@ export function disconnect(): void {
   net.online = false
   net.id = 0
   net.remotes.clear()
+  net.relics = []
+  runtime.buff = null
   ws?.close()
   useGameStore.getState().setOnline(false)
 }
@@ -96,7 +100,8 @@ export function disconnect(): void {
 /** Server times → local Date.now() ms (the server sends its `now` alongside). */
 function localMatch(match: any, serverNow: number, standings: RosterEntry[]): MatchState {
   const toLocal = (t: number) => Date.now() + (t - serverNow)
-  return { ...match, endsAt: toLocal(match.endsAt), nextAt: match.nextAt ? toLocal(match.nextAt) : undefined, standings }
+  net.relics = (match.relics ?? []).map((r: { kind: RelicKind; readyAt: number }) => ({ kind: r.kind, readyAt: toLocal(r.readyAt) }))
+  return { ...match, startAt: toLocal(match.startAt ?? match.endsAt - 300000), endsAt: toLocal(match.endsAt), nextAt: match.nextAt ? toLocal(match.nextAt) : undefined, standings }
 }
 
 function onMessage(m: any): void {
@@ -109,6 +114,7 @@ function onMessage(m: any): void {
     case 'state': {
       const r = remote(m.from)
       r.hp = m.hp
+      r.buff = m.b ?? null
       r.dead = false
       receiveSnap(r, m)
       break
@@ -123,6 +129,7 @@ function onMessage(m: any): void {
     case 'matchStart':
       store.setMatch(localMatch(m.match, m.now, []))
       store.setKilledBy('')
+      runtime.buff = null
       store.restart() // everyone respawns with full health at a random spawn
       break
     case 'leave':
@@ -135,10 +142,24 @@ function onMessage(m: any): void {
     case 'hit':
       takeHit(m)
       break
+    case 'relic': {
+      net.relics[m.slot] = { kind: m.kind, readyAt: Date.now() + (m.readyAt - m.now) }
+      const kind = m.took as RelicKind, k = RELICS.kinds[kind]
+      if (m.by === net.id) {
+        if (kind === 'mend') store.heal()
+        else runtime.buff = { kind, until: performance.now() + k.duration * 1000 }
+        sfx.score()
+      }
+      store.pushFeed(`${m.by === net.id ? 'You' : nameOf(m.by)} took ${k.name}`)
+      break
+    }
     case 'died': {
       if (m.from !== net.id) remote(m.from).dead = true
       if (m.by === net.id && m.from !== net.id) { store.markKill(nameOf(m.from)); sfx.kill() }
       store.pushFeed(`${m.by ? nameOf(m.by) : 'The grid'} ✕ ${nameOf(m.from)}`)
+      if (m.bounty) store.pushFeed(`${nameOf(m.by)} claimed the bounty on ${nameOf(m.from)} (+${BOUNTY.points})`)
+      if (m.streak === BOUNTY.streak) store.pushFeed(`${nameOf(m.by)} is on a ${m.streak}-kill streak. Hunt them!`)
+      if (m.by === net.id && m.streak === BOUNTY.streak) sfx.death()
       break
     }
   }
@@ -163,6 +184,9 @@ function takeHit(m: { from: number; d: number; k: [number, number] }): void {
 
 /** Called by combat/darts when our attack lands on another player. */
 export function sendHit(r: Remote, damage: number, nx: number, nz: number, knock: number): void {
+  const buff = activeBuff()
+  if (buff === 'rage') damage = Math.round(damage * RELICS.kinds.rage.damage!)
+  if (buff === 'ghost') runtime.buff = null // attacking reveals you
   send({ t: 'hit', to: r.id, d: damage, k: [round(nx * knock), round(nz * knock)] })
   burst(r.pos, FX_COLORS.spark, 14, 6)
   spawnDamageNumber(r.pos, damage)
@@ -181,7 +205,8 @@ export function sendState(pos: THREE.Vector3, facing: number, anim: AnimState, h
     a: Object.fromEntries(Object.entries(a).map(([key, v]) => [key, typeof v === 'number' ? round3(v) : v])),
   })
   const clones = runtime.clones.filter((c) => c.visible).map((c) => pose(c.pos, c.facing, c.anim.current))
-  const state = { ...pose(pos, facing, anim), hp, ...(clones.length ? { c: clones } : {}) }
+  const buff = activeBuff()
+  const state = { ...pose(pos, facing, anim), hp, ...(clones.length ? { c: clones } : {}), ...(buff ? { b: buff } : {}) }
   const body = JSON.stringify(state)
   const now = performance.now()
   if (body === lastSent && now - lastSentAt < 500) return

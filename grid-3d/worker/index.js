@@ -5,13 +5,18 @@
 import { DurableObject } from 'cloudflare:workers'
 
 const MAX_PLAYERS = 10
-const SCORE_COOLDOWN = 4000 // ms: tower points come every 5s; reject anything faster
+const SCORE_COOLDOWN = 4000 // ms: tower/zone points come every 5s; reject anything faster
+const RELIC_SLOTS = 6 // must match RELICS.spots.length (src/game/config.ts)
+const RELIC_KINDS = ['rage', 'ghost', 'haste', 'mend']
+const RELIC_RESPAWN = 30000 // ms
+const BOUNTY_STREAK = 3, BOUNTY_POINTS = 2 // must match BOUNTY (src/game/config.ts)
+const randomKind = () => RELIC_KINDS[Math.floor(Math.random() * RELIC_KINDS.length)]
 
 // Match rules (env vars override, so tests can run in seconds).
 const rules = (env) => ({
   matchMs: Number(env.MATCH_SECONDS || 300) * 1000,
   resetMs: Number(env.RESET_SECONDS || 10) * 1000,
-  scoreLimit: Number(env.SCORE_LIMIT || 15),
+  scoreLimit: Number(env.SCORE_LIMIT || 20),
 })
 
 export default {
@@ -52,8 +57,12 @@ export class Room extends DurableObject {
 
   async startMatch() {
     const prev = await this.ctx.storage.get('match')
-    const match = { id: (prev?.id ?? 0) + 1, endsAt: Date.now() + rules(this.env).matchMs, over: false, winner: null }
-    for (const [w, p] of this.players()) { Object.assign(p, { kills: 0, deaths: 0, points: 0 }); w.serializeAttachment(p) }
+    const now = Date.now()
+    const match = {
+      id: (prev?.id ?? 0) + 1, startAt: now, endsAt: now + rules(this.env).matchMs, over: false, winner: null,
+      relics: Array.from({ length: RELIC_SLOTS }, () => ({ kind: randomKind(), readyAt: now })),
+    }
+    for (const [w, p] of this.players()) { Object.assign(p, { kills: 0, deaths: 0, points: 0, streak: 0 }); w.serializeAttachment(p) }
     await this.ctx.storage.put('match', match)
     await this.ctx.storage.setAlarm(match.endsAt)
     return match
@@ -107,6 +116,7 @@ export class Room extends DurableObject {
         kills: 0,
         deaths: 0,
         points: 0,
+        streak: 0,
         lastScore: 0,
       }
       ws.serializeAttachment(p)
@@ -125,16 +135,31 @@ export class Room extends DurableObject {
     const match = await this.ctx.storage.get('match')
     const live = match && !match.over
     if (m.t === 'died') {
+      // Bounty: ending a streak of BOUNTY_STREAK+ pays extra.
+      m.bounty = me.streak >= BOUNTY_STREAK ? me.streak : 0
       me.deaths++
+      me.streak = 0
       ws.serializeAttachment(me)
-      this.toAll(JSON.stringify(m))
-      for (const [w, p] of this.players()) {
-        if (p.id !== m.by || p.id === me.id) continue
+      const killer = this.players().find(([, p]) => p.id === m.by && p.id !== me.id)
+      if (killer) {
+        const [w, p] = killer
         p.kills++
-        if (live) await this.addPoint(w, p)
-        else w.serializeAttachment(p)
+        p.streak = (p.streak || 0) + 1
+        m.streak = p.streak
+        w.serializeAttachment(p)
       }
+      this.toAll(JSON.stringify(m))
+      if (killer) for (let i = live ? 1 + (m.bounty ? BOUNTY_POINTS : 0) : 0; i > 0; i--) await this.addPoint(...killer)
       return this.sendRoster()
+    }
+    if (m.t === 'take') { // relic pickup: first request after it's ready wins
+      const r = live && match.relics?.[m.slot]
+      if (!r || r.readyAt > Date.now()) return
+      const took = r.kind
+      r.kind = randomKind()
+      r.readyAt = Date.now() + RELIC_RESPAWN
+      await this.ctx.storage.put('match', match)
+      return this.toAll(JSON.stringify({ t: 'relic', slot: m.slot, kind: r.kind, readyAt: r.readyAt, by: me.id, took, now: Date.now() }))
     }
     if (m.t === 'score') { // holding the tower
       if (!live || Date.now() - me.lastScore < SCORE_COOLDOWN) return
