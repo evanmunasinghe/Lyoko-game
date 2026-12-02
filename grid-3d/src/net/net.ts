@@ -9,7 +9,9 @@ import { useGameStore, type RosterEntry } from '../store/gameStore'
 // Online PvP client. Same pattern as runtime.ts: plain mutable state read in
 // frame loops; only the roster and kill feed go through the store for the HUD.
 
-const SERVER_URL: string = import.meta.env.VITE_SERVER_URL ?? `ws://${location.hostname}:8787`
+// Dev: local `npm run relay:dev`. Production: the deployed relay (override with VITE_SERVER_URL at build time).
+const SERVER_URL: string = import.meta.env.VITE_SERVER_URL
+  ?? (import.meta.env.DEV ? `ws://${location.hostname}:8787` : 'wss://grid-relay.esmunasinghe.workers.dev')
 
 export interface Remote {
   id: number
