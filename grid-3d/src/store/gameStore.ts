@@ -33,6 +33,15 @@ export interface TowerPrompt {
   progress: number // 0..1
 }
 
+/** One player in the online room (from the server). */
+export interface RosterEntry {
+  id: number
+  name: string
+  character: CharacterId
+  kills: number
+  deaths: number
+}
+
 interface GameState extends HudSync {
   phase: Phase
   character: CharacterId
@@ -56,6 +65,15 @@ interface GameState extends HudSync {
   addKill: () => void
   syncHud: (hud: HudSync) => void
   restart: () => void
+  // Online PvP
+  online: boolean
+  setOnline: (online: boolean) => void
+  roster: RosterEntry[]
+  setRoster: (roster: RosterEntry[]) => void
+  feed: { id: number; text: string }[] // recent kills, newest last
+  pushFeed: (text: string) => void
+  killedBy: string
+  setKilledBy: (name: string) => void
 }
 
 const firstMission = (): Mission => ({
@@ -109,4 +127,12 @@ export const useGameStore = create<GameState>()((set, get) => ({
     if (!same) set(hud)
   },
   restart: () => set((s) => ({ ...freshRun(s.character), runId: s.runId + 1, phase: 'playing' })),
+  online: false,
+  setOnline: (online) => set(online ? { online } : { online, roster: [], feed: [] }),
+  roster: [],
+  setRoster: (roster) => set({ roster }),
+  feed: [],
+  pushFeed: (text) => set((s) => ({ feed: [...s.feed.slice(-3), { id: performance.now(), text }] })),
+  killedBy: '',
+  setKilledBy: (killedBy) => set({ killedBy }),
 }))

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { ATTACKER, runtime, type EnemyState } from './runtime'
-import { ENEMY, type AttackDef } from './config'
+import { ENEMY, PVP, type AttackDef } from './config'
+import { net, sendHit } from '../net/net'
 import { burst, FX_COLORS } from './fx'
 import { useGameStore } from '../store/gameStore'
 
@@ -27,6 +28,21 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
 
     e.lastSwing[attacker] = swingId
     damageEnemy(e, atk, nx, nz)
+    hits++
+  }
+
+  // Online: the same cone test against other players; the victim applies the damage.
+  for (const r of net.remotes.values()) {
+    if (r.dead || r.lastSwing[attacker] === swingId) continue
+    const dx = r.pos.x - origin.x
+    const dz = r.pos.z - origin.z
+    const d = Math.hypot(dx, dz)
+    if (d > atk.range || Math.abs(r.pos.y - origin.y) > 2) continue
+    const nx = d > 1e-3 ? dx / d : fx
+    const nz = d > 1e-3 ? dz / d : fz
+    if (nx * fx + nz * fz < minDot) continue
+    r.lastSwing[attacker] = swingId
+    sendHit(r, atk.damage * PVP.katanaDamage, nx, nz, atk.knock)
     hits++
   }
 

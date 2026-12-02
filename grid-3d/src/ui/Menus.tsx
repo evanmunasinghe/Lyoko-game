@@ -1,8 +1,9 @@
 import { useGameStore } from '../store/gameStore'
-import { useEffect } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { lockPointer, unlockPointer } from '../input/pointerLock'
 import { ControlsList } from './ControlsList'
-import { CHARACTERS, type CharacterId } from '../game/config'
+import { CHARACTERS, PVP, type CharacterId } from '../game/config'
+import { connect } from '../net/net'
 
 function CharacterSelect() {
   const character = useGameStore((s) => s.character)
@@ -33,6 +34,40 @@ function QualityToggle() {
   )
 }
 
+const saved = (key: string) => { try { return localStorage.getItem(key) ?? '' } catch { return '' } }
+const save = (key: string, v: string) => { try { localStorage.setItem(key, v) } catch { /* private mode */ } }
+
+/** Join the friends-only PvP room: name + shared password. */
+function OnlineJoin() {
+  const setPhase = useGameStore((s) => s.setPhase)
+  const character = useGameStore((s) => s.character)
+  const [name, setName] = useState(() => saved('grid.name'))
+  const [password, setPassword] = useState('')
+  const [status, setStatus] = useState('')
+  const join = async (e: FormEvent) => {
+    e.preventDefault()
+    save('grid.name', name)
+    setStatus('Connecting… (the server may take ~30s to wake up)')
+    try {
+      await connect(name.trim() || 'Player', character, password)
+      setStatus('')
+      setPhase('playing')
+      lockPointer()
+    } catch (err) {
+      setStatus((err as Error).message)
+    }
+  }
+  return (
+    <form className="online-join" onSubmit={join}>
+      <h2>Online PvP · up to 10 friends</h2>
+      <input placeholder="Your name" maxLength={16} value={name} onChange={(e) => setName(e.target.value)} required aria-label="Your name" />
+      <input placeholder="Room password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required aria-label="Room password" />
+      <button className="btn" type="submit">Play online</button>
+      {status && <p className="online-join__status" role="status">{status}</p>}
+    </form>
+  )
+}
+
 export function MainMenu() {
   const setPhase = useGameStore((s) => s.setPhase)
   const start = () => { setPhase('playing'); lockPointer() }
@@ -43,7 +78,8 @@ export function MainMenu() {
         <h1>GRID<span>SAMURAI</span></h1>
         <p className="menu__tag">Enter the Digital Forest. Find the corrupted tower and shut it down.</p>
         <CharacterSelect />
-        <button className="btn" onClick={start} autoFocus>Enter the Grid</button>
+        <button className="btn" onClick={start} autoFocus>Enter the Grid (solo)</button>
+        <OnlineJoin />
         <QualityToggle />
         <h2>Controls</h2>
         <ControlsList />
@@ -57,17 +93,37 @@ export function PauseMenu() {
   const restart = useGameStore((s) => s.restart)
   const resume = () => { setPhase('playing'); lockPointer() }
   const restartRun = () => { restart(); lockPointer() }
+  const online = useGameStore((s) => s.online)
 
   return (
     <div className="overlay">
       <div className="panel menu">
         <h1>PAUSED</h1>
+        {online && <p className="menu__tag">Online: the match keeps running while you're paused.</p>}
         <button className="btn" onClick={resume} autoFocus>Resume</button>
-        <button className="btn btn--ghost" onClick={restartRun}>Restart sector</button>
+        {!online && <button className="btn btn--ghost" onClick={restartRun}>Restart sector</button>}
         <QualityToggle />
         <button className="btn btn--ghost" onClick={() => setPhase('menu')}>Main menu</button>
         <h2>Controls</h2>
         <ControlsList />
+      </div>
+    </div>
+  )
+}
+
+/** Online death: no menu, just a short countdown and back in (pointer stays locked). */
+export function RespawnOverlay() {
+  const restart = useGameStore((s) => s.restart)
+  const killedBy = useGameStore((s) => s.killedBy)
+  useEffect(() => {
+    const t = setTimeout(restart, PVP.respawn * 1000)
+    return () => clearTimeout(t)
+  }, [restart])
+  return (
+    <div className="overlay overlay--danger">
+      <div className="panel menu">
+        <h1 className="menu__danger">ELIMINATED</h1>
+        <p className="menu__tag">by {killedBy || 'the grid'} · respawning in {PVP.respawn}s</p>
       </div>
     </div>
   )

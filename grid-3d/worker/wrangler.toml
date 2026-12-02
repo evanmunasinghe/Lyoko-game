@@ -1,0 +1,13 @@
+name = "grid-relay"
+main = "index.js"
+compatibility_date = "2025-11-01"
+
+# Password: `npx wrangler secret put ROOM_PASSWORD -c worker/wrangler.toml` (local dev: worker/.dev.vars)
+
+[[durable_objects.bindings]]
+name = "ROOM"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"] # SQLite-backed: available on the free plan

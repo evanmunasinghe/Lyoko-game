@@ -1,5 +1,6 @@
 import { useGameStore, type AbilityId } from '../store/gameStore'
 import { CHARACTERS } from '../game/config'
+import { net } from '../net/net'
 
 function Meter({ label, value, max, variant }: { label: string; value: number; max: number; variant: 'health' | 'energy' }) {
   return (
@@ -21,6 +22,27 @@ function AbilitySlot({ id, keyLabel, name }: { id: AbilityId; keyLabel: string; 
       <span>{name}</span>
       <small>{a.label}</small>
     </div>
+  )
+}
+
+/** Online: K/D for everyone in the room plus the latest kills. */
+function Scoreboard() {
+  const roster = useGameStore((s) => s.roster)
+  const feed = useGameStore((s) => s.feed)
+  const sorted = [...roster].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)
+  return (
+    <section className="panel hud__mission">
+      <div className="panel__title">ARENA · {roster.length}/10 online</div>
+      <table className="scoreboard">
+        <thead><tr><th>Player</th><th>K</th><th>D</th></tr></thead>
+        <tbody>
+          {sorted.map((p) => (
+            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td>{p.name}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {feed.map((f) => <div key={f.id} className="killfeed">{f.text}</div>)}
+    </section>
   )
 }
 
@@ -50,6 +72,7 @@ export function HUD() {
   const hitAt = useGameStore((s) => s.hitAt)
   const critical = health <= 30
   const ch = CHARACTERS[useGameStore((s) => s.character)]
+  const online = useGameStore((s) => s.online)
 
   return (
     <div className="hud">
@@ -66,11 +89,11 @@ export function HUD() {
         <Meter label="ENERGY" value={energy} max={maxEnergy} variant="energy" />
       </section>
 
-      <section className={`panel hud__mission ${mission.complete ? 'is-complete' : ''}`}>
+      {online ? <Scoreboard /> : <section className={`panel hud__mission ${mission.complete ? 'is-complete' : ''}`}>
         <div className="panel__title">MISSION · {mission.title}</div>
         <p>{mission.complete ? '✓ ' : '▸ '}{mission.objective}</p>
         <div className="hud__kills">DRONES PURGED <b>{kills}</b></div>
-      </section>
+      </section>}
 
       <section className="hud__abilities">
         {ch.slots.map(([id, key, name]) => <AbilitySlot key={id} id={id} keyLabel={key} name={name} />)}

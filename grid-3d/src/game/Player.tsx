@@ -9,7 +9,8 @@ import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, COMBO, PLAYER, SPAWN, VESPER, type CharacterId } from './config'
+import { ABILITY, COMBO, PLAYER, PVP, SPAWN, VESPER, type CharacterId } from './config'
+import { net, send, sendState } from '../net/net'
 import { fireDart, resetDarts } from './Darts'
 import { ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
@@ -41,6 +42,7 @@ interface AbilityTimers {
   tripCD: number
   regenDelay: number
   hudTimer: number
+  netTimer: number
   // Vesper
   fireCD: number
   aimHold: number // keep facing the aim direction this long after a shot
@@ -90,12 +92,12 @@ function hudSnapshot(a: AbilityTimers, character: CharacterId): HudSync {
   }
 }
 
-/** Turn toward the nearest live enemy within the assist cone around `dir`, if any. */
+/** Turn toward the nearest live enemy (or other player, online) within the assist cone around `dir`, if any. */
 function aimAssist(from: THREE.Vector3, dir: number): number {
   let best = dir
   let bestD: number = K.aimAssist.range
-  for (const e of runtime.enemies) {
-    if (!e.alive) continue
+  const targets = [...runtime.enemies.filter((e) => e.alive), ...[...net.remotes.values()].filter((r) => !r.dead)]
+  for (const e of targets) {
     const dx = e.pos.x - from.x
     const dz = e.pos.z - from.z
     const d = Math.hypot(dx, dz)
@@ -127,9 +129,11 @@ export function Player({ character }: PlayerProps) {
   const timers = useRef<AbilityTimers>({
     katanaCD: 0, swingT: Infinity, swingId: 0, combo: 0, buffered: false,
     dodgeT: Infinity, dodgeCD: 0, dodgeDir: new THREE.Vector3(),
-    sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0,
+    sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0, netTimer: 0,
     fireCD: 0, aimHold: 0, airJumps: 1, flipT: Infinity, climbing: false, mantleT: 0,
   })
+  // Online: spread players over a few spawn points.
+  const spawn = useMemo(() => (net.online ? PVP.spawns[Math.floor(Math.random() * PVP.spawns.length)] : SPAWN), [])
   const keys = useKeyboard()
   const look = useMouseLook()
   const { world, rapier } = useRapier()
@@ -289,6 +293,7 @@ export function Player({ character }: PlayerProps) {
         const f = facing.current
         tmp.set(t.x + Math.sin(f) * 0.45 - Math.cos(f) * 0.22, t.y + 0.45, t.z + Math.cos(f) * 0.45 + Math.sin(f) * 0.22)
         fireDart(tmp, tmp2)
+        if (net.online) send({ t: 'dart', a: tmp.toArray(), b: tmp2.toArray() })
         anim.current.aim = 1
         anim.current.aimPitch = Math.asin(THREE.MathUtils.clamp(tmp2.sub(tmp).normalize().y, -1, 1))
       }
@@ -354,7 +359,7 @@ export function Player({ character }: PlayerProps) {
     b.setLinvel({ x: fx, y: vy, z: fz }, true)
 
     if (t.y < -30) { // fell off the world
-      b.setTranslation(SPAWN, true)
+      b.setTranslation(spawn, true)
       b.setLinvel({ x: 0, y: 0, z: 0 }, true)
     }
 
@@ -388,6 +393,9 @@ export function Player({ character }: PlayerProps) {
     runtime.player.facing = facing.current
     runtime.player.interact = k.held.has('KeyE')
 
+    // Online: broadcast our state at 20Hz.
+    a.netTimer += realDt
+    if (net.online && a.netTimer >= 0.05) { a.netTimer = 0; sendState(pos, facing.current, anim.current, store.health) }
 
     // Throttled HUD sync (~10Hz), store ignores unchanged snapshots.
     a.hudTimer += dt
@@ -402,7 +410,7 @@ export function Player({ character }: PlayerProps) {
     <RigidBody
       ref={body}
       colliders={false}
-      position={[SPAWN.x, SPAWN.y, SPAWN.z]}
+      position={[spawn.x, spawn.y, spawn.z]}
       enabledRotations={[false, false, false]}
       canSleep={false}
       ccd

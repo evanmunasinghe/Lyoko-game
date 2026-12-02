@@ -1,4 +1,4 @@
-import { Suspense } from 'react'
+import { Suspense, useEffect } from 'react'
 import { Canvas } from '@react-three/fiber'
 import { Physics } from '@react-three/rapier'
 import { useGameStore } from './store/gameStore'
@@ -10,8 +10,10 @@ import { Clones } from './game/Clones'
 import { Enemies } from './game/Enemies'
 import { Darts } from './game/Darts'
 import { Particles } from './world/Particles'
+import { RemotePlayers } from './game/RemotePlayers'
+import { disconnect } from './net/net'
 import { HUD } from './ui/HUD'
-import { GameOverMenu, MainMenu, PauseMenu } from './ui/Menus'
+import { GameOverMenu, MainMenu, PauseMenu, RespawnOverlay } from './ui/Menus'
 
 // Dev-only: append ?shot to the URL to hide menus/HUD for clean screenshots.
 const SCREENSHOT_MODE = import.meta.env.DEV && new URLSearchParams(location.search).has('shot')
@@ -21,7 +23,10 @@ export default function App() {
   const runId = useGameStore((s) => s.runId)
   const quality = useGameStore((s) => s.quality)
   const character = useGameStore((s) => s.character)
+  const online = useGameStore((s) => s.online)
   usePointerLockPause()
+  // Leaving to the main menu leaves the online room.
+  useEffect(() => { if (phase === 'menu') disconnect() }, [phase])
 
   // Clicking the canvas mid-game re-grabs the mouse (e.g. if a lock request was refused).
   const onCanvasClick = () => {
@@ -44,7 +49,7 @@ export default function App() {
             {/* key remounts the player on restart, resetting all its refs. */}
             <Player key={`${character}${runId}`} character={character} />
             {character === 'kaito' ? <Clones key={`c${runId}`} /> : <Darts />}
-            <Enemies key={`e${runId}`} />
+            {online ? <RemotePlayers /> : <Enemies key={`e${runId}`} />}
             <Particles />
           </Physics>
         </Suspense>
@@ -53,7 +58,7 @@ export default function App() {
       {!SCREENSHOT_MODE && phase !== 'menu' && <HUD />}
       {!SCREENSHOT_MODE && phase === 'menu' && <MainMenu />}
       {!SCREENSHOT_MODE && phase === 'paused' && <PauseMenu />}
-      {!SCREENSHOT_MODE && phase === 'gameover' && <GameOverMenu />}
+      {!SCREENSHOT_MODE && phase === 'gameover' && (online ? <RespawnOverlay /> : <GameOverMenu />)}
     </div>
   )
 }

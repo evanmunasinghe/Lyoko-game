@@ -23,6 +23,17 @@ export const CAMERA = {
 
 export const SPAWN = { x: 0, y: 2, z: 10 } as const
 
+/** Online PvP tuning. Health is 100; a full katana combo deals 4 points (1+1+2). */
+export const PVP = {
+  katanaDamage: 14, // per combo point: 14 / 14 / 28
+  dartDamage: 6,
+  respawn: 3, // seconds
+  spawns: [
+    { x: 0, y: 2, z: 10 }, { x: 20, y: 2, z: 0 }, { x: -20, y: 2, z: 0 },
+    { x: 15, y: 2, z: -35 }, { x: -15, y: 2, z: -35 }, { x: 0, y: 2, z: -60 },
+  ],
+} as const
+
 export const TOWER = {
   position: [0, 0, -90] as [number, number, number],
   radius: 4.5, // outer shell

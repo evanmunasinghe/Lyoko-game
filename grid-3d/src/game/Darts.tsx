@@ -1,7 +1,8 @@
 import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { VESPER } from './config'
+import { PLAYER, PVP, VESPER } from './config'
+import { net, sendHit } from '../net/net'
 import { gameDt, runtime } from './runtime'
 import { damageEnemy } from './combat'
 import { emit, FX_COLORS } from './fx'
@@ -9,14 +10,18 @@ import { hdr, PALETTE } from '../world/glow'
 
 // Vesper's wrist darts: a fixed pool, flown and hit-tested here, drawn as one InstancedMesh.
 
-interface Dart { pos: THREE.Vector3; vel: THREE.Vector3; life: number }
+interface Dart { pos: THREE.Vector3; vel: THREE.Vector3; life: number; own: boolean }
 const POOL = 24
-const darts: Dart[] = Array.from({ length: POOL }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0 }))
+const darts: Dart[] = Array.from({ length: POOL }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3(), life: 0, own: true }))
 let cursor = 0
 
-/** Launch a dart from `from` toward `to`; it expires on reaching `to` (so it stops at walls). */
-export function fireDart(from: THREE.Vector3, to: THREE.Vector3): void {
+/**
+ * Launch a dart from `from` toward `to`; it expires on reaching `to` (so it stops at walls).
+ * `own` = false for another player's dart: drawn only, the shooter decides what it hits.
+ */
+export function fireDart(from: THREE.Vector3, to: THREE.Vector3, own = true): void {
   const d = darts[cursor]
+  d.own = own
   cursor = (cursor + 1) % POOL
   d.pos.copy(from)
   d.vel.subVectors(to, from)
@@ -47,7 +52,19 @@ export function Darts() {
         // Swept hit test: closest point on this frame's segment to each drone.
         seg.subVectors(d.pos, prev)
         const len2 = Math.max(seg.lengthSq(), 1e-6)
-        for (const e of runtime.enemies) {
+        if (d.own) for (const r of net.remotes.values()) {
+          if (r.dead) continue
+          rel.subVectors(r.pos, prev)
+          const u = THREE.MathUtils.clamp(rel.dot(seg) / len2, 0, 1)
+          rel.addScaledVector(seg, -u) // closest point → player center
+          if (Math.hypot(rel.x, rel.z) > PLAYER.capsuleRadius + 0.15 || Math.abs(rel.y) > PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius) continue
+          const n = Math.hypot(d.vel.x, d.vel.z) || 1
+          sendHit(r, PVP.dartDamage, d.vel.x / n, d.vel.z / n, VESPER.dart.knock)
+          runtime.hitStop = Math.max(runtime.hitStop, VESPER.dart.hitStop)
+          d.life = 0
+          break
+        }
+        if (d.own && d.life > 0) for (const e of runtime.enemies) {
           if (!e.alive) continue
           rel.subVectors(e.pos, prev)
           const u = THREE.MathUtils.clamp(rel.dot(seg) / len2, 0, 1)
