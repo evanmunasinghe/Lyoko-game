@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { ZONE } from '../game/config'
 import { gameDt, runtime } from '../game/runtime'
-import { net, send } from '../net/net'
+import { enemies, send } from '../net/net'
 import { useGameStore, type MatchState } from '../store/gameStore'
 import * as sfx from '../audio/sfx'
 
@@ -62,7 +62,7 @@ export function CursedZone() {
     const inZone = (q: THREE.Vector3) => Math.hypot(q.x - spot.x, q.z - spot.z) < ZONE.radius && q.y < 4
     const mine = store.phase === 'playing' && inZone(runtime.player.pos)
     let others = 0
-    for (const r of net.remotes.values()) if (!r.dead && inZone(r.pos)) others++
+    for (const r of enemies()) if (inZone(r.pos)) others++
     z.hold = mine && !others ? z.hold + dt : 0
     if (z.hold >= ZONE.scoreEvery) {
       z.hold -= ZONE.scoreEvery

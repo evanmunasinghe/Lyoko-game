@@ -22,6 +22,8 @@ export interface EnemyState {
   attackCD: number
   dashDir: THREE.Vector3
   dashHit: boolean // already hit the player during this charge
+  radius?: number // body radius for hit tests (the event boss is big)
+  boss?: boolean // hits go to the relay instead of local hp
 }
 
 /** What other systems (networking) need to know about one Triplicate clone. */

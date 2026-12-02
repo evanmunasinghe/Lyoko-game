@@ -7,14 +7,15 @@ import { useMouseLook } from '../input/useMouseLook'
 import { useGameStore, type HudSync } from '../store/gameStore'
 import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
+import { BruteModel } from '../characters/BruteModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, ARENA, COMBO, MAP, PLAYER, PVP, RELICS, SPAWN, VESPER, type CharacterId } from './config'
-import { net, send, sendState } from '../net/net'
+import { ABILITY, ARENA, BRUTE, COMBO, MAP, PLAYER, PVP, RELICS, SPAWN, VESPER, type CharacterId } from './config'
+import { enemies, net, send, sendHit, sendState } from '../net/net'
 import { fireDart, resetDarts } from './Darts'
 import { activeBuff, ATTACKER, gameDt, runtime } from './runtime'
-import { strike } from './combat'
-import { emit, FX_COLORS } from './fx'
+import { damageEnemy, strike } from './combat'
+import { burst, emit, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
 import { useCastShadow } from '../world/shadows'
 
@@ -53,7 +54,16 @@ interface AbilityTimers {
   flipT: number // time since the flip jump; Infinity = not flipping
   climbing: boolean
   mantleT: number // forward hop after topping a wall
+  // Bhima
+  slamT: number // time since the Ground Slam started; Infinity = not slamming
+  slamCD: number
+  chargeT: number // time since the Charge started; Infinity = not charging
+  chargeCD: number
+  chargeId: number // swing id for the charge's single hit
+  chargeDir: THREE.Vector3
 }
+
+const SLAM_TIME = BRUTE.slam.windup + BRUTE.slam.recover
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -64,6 +74,19 @@ function hudSnapshot(a: AbilityTimers, character: CharacterId): HudSync {
     active: runtime.sprinting,
     cooldown: runtime.sprinting ? 0 : round2(a.sprintCD / S.cooldown),
     label: runtime.sprinting ? 'ACTIVE' : e < S.minEnergy ? 'NO ENERGY' : 'READY',
+  }
+  if (character === 'brute') {
+    const CB = BRUTE.combo
+    const slamming = a.slamT < SLAM_TIME, charging = a.chargeT < BRUTE.charge.duration
+    return {
+      energy: Math.round(e),
+      sprinting: runtime.sprinting,
+      abilities: {
+        punch: { active: a.swingT < CB[a.combo].duration, cooldown: round2(a.katanaCD / BRUTE.comboRest), label: a.swingT < CB[a.combo].duration ? `PUNCH ${a.combo + 1}` : 'READY' },
+        slam: { active: slamming, cooldown: slamming ? 0 : round2(a.slamCD / BRUTE.slam.cooldown), label: slamming ? 'SLAM' : a.slamCD > 0 ? `${Math.ceil(a.slamCD)}s` : e < BRUTE.slam.cost ? 'NO ENERGY' : 'READY' },
+        charge: { active: charging, cooldown: charging ? 0 : round2(a.chargeCD / BRUTE.charge.cooldown), label: charging ? 'CHARGING' : a.chargeCD > 0 ? `${Math.ceil(a.chargeCD)}s` : e < BRUTE.charge.cost ? 'NO ENERGY' : 'READY' },
+      },
+    }
   }
   if (character === 'vesper') {
     return {
@@ -99,7 +122,7 @@ function hudSnapshot(a: AbilityTimers, character: CharacterId): HudSync {
 function aimAssist(from: THREE.Vector3, dir: number): number {
   let best = dir
   let bestD: number = K.aimAssist.range
-  const targets = [...runtime.enemies.filter((e) => e.alive), ...[...net.remotes.values()].filter((r) => !r.dead)]
+  const targets = [...runtime.enemies.filter((e) => e.alive), ...enemies()]
   for (const e of targets) {
     const dx = e.pos.x - from.x
     const dz = e.pos.z - from.z
@@ -115,7 +138,7 @@ interface PlayerProps {
   character: CharacterId
 }
 
-const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel }
+const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel, brute: BruteModel }
 
 /**
  * Player controller: input → velocity on a dynamic capsule body, plus the
@@ -124,6 +147,9 @@ const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito:
 export function Player({ character }: PlayerProps) {
   const Model = MODELS[character]
   const vesper = character === 'vesper'
+  const brute = character === 'brute'
+  const kaito = character === 'kaito'
+  const CB = brute ? BRUTE.combo : COMBO // melee combo: katana cuts or gauntlet punches
   const camera = useThree((st) => st.camera)
   const gl = useThree((st) => st.gl)
   const scene = useThree((st) => st.scene)
@@ -137,6 +163,7 @@ export function Player({ character }: PlayerProps) {
     dodgeT: Infinity, dodgeCD: 0, dodgeDir: new THREE.Vector3(),
     sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0, netTimer: 0, splashT: 0,
     fireCD: 0, aimHold: 0, airJumps: 1, flipT: Infinity, climbing: false, mantleT: 0,
+    slamT: Infinity, slamCD: 0, chargeT: Infinity, chargeCD: 0, chargeId: 0, chargeDir: new THREE.Vector3(),
   })
   // Online: spread players over a few spawn points.
   const spawn = useMemo(() => (net.online ? PVP.spawns[Math.floor(Math.random() * PVP.spawns.length)] : SPAWN), [])
@@ -194,6 +221,8 @@ export function Player({ character }: PlayerProps) {
     a.fireCD = Math.max(0, a.fireCD - dt)
     a.aimHold = Math.max(0, a.aimHold - dt)
     a.mantleT = Math.max(0, a.mantleT - dt)
+    a.slamCD = Math.max(0, a.slamCD - dt)
+    a.chargeCD = Math.max(0, a.chargeCD - dt)
 
     // Camera-relative input
     const { yaw } = look.current
@@ -223,7 +252,7 @@ export function Player({ character }: PlayerProps) {
     if (pressed('KeyM')) store.toggleMute()
 
     // --- Triplicate: Q spends energy and spawns two clones (see Clones.tsx).
-    if (!vesper && pressed('KeyQ') && a.tripCD === 0 && runtime.triplicateLeft === 0 && runtime.energy >= T.cost) {
+    if (kaito && pressed('KeyQ') && a.tripCD === 0 && runtime.triplicateLeft === 0 && runtime.energy >= T.cost) {
       runtime.energy -= T.cost
       runtime.triplicateLeft = T.duration
       a.tripCD = T.cooldown
@@ -234,7 +263,7 @@ export function Player({ character }: PlayerProps) {
     pos.set(t.x, t.y, t.z)
 
     // --- Dodge: right click. Quick dash with brief invulnerability; cancels an attack.
-    if (!vesper && pressed('Mouse2') && a.dodgeCD === 0 && a.dodgeT >= D.duration && runtime.energy >= D.cost) {
+    if (kaito && pressed('Mouse2') && a.dodgeCD === 0 && a.dodgeT >= D.duration && runtime.energy >= D.cost) {
       runtime.energy -= D.cost
       a.regenDelay = E.regenDelay
       a.dodgeT = 0
@@ -251,9 +280,73 @@ export function Player({ character }: PlayerProps) {
     if (dodging) a.dodgeT += dt
 
     // --- Katana: left click. A 3-hit combo; presses during a move are buffered and chain into the next.
-    const atk = COMBO[a.combo]
+    // --- Bhima: Ground Slam (right click) and Charge (Q). Both lock out punches while they run.
+    let slamming = a.slamT < SLAM_TIME, charging = a.chargeT < BRUTE.charge.duration
+    if (brute && !slamming && !charging) {
+      if (pressed('Mouse2') && a.slamCD === 0 && runtime.energy >= BRUTE.slam.cost) {
+        runtime.energy -= BRUTE.slam.cost
+        a.regenDelay = E.regenDelay
+        a.slamT = 0
+        a.slamCD = BRUTE.slam.cooldown
+        a.swingT = Infinity
+        slamming = true
+      } else if (pressed('KeyQ') && a.chargeCD === 0 && runtime.energy >= BRUTE.charge.cost) {
+        runtime.energy -= BRUTE.charge.cost
+        a.regenDelay = E.regenDelay
+        a.chargeT = 0
+        a.chargeCD = BRUTE.charge.cooldown
+        a.chargeId = ++runtime.swingCounter
+        a.swingT = Infinity
+        a.chargeDir.set(Math.sin(facing.current = aimAssist(pos, moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z))), 0, Math.cos(facing.current))
+        sfx.dodge()
+        charging = true
+      }
+    }
+    if (slamming) {
+      const before = a.slamT
+      a.slamT += dt
+      if (before < BRUTE.slam.windup && a.slamT >= BRUTE.slam.windup) groundSlam()
+      slamming = a.slamT < SLAM_TIME
+    }
+    if (charging) {
+      a.chargeT += dt
+      // One hit: the first thing in front is bowled over and the rush stops.
+      if (strike(ATTACKER.player, a.chargeId, pos, facing.current, BRUTE.charge.atk) > 0) {
+        a.chargeT = Infinity
+        runtime.hitStop = Math.max(runtime.hitStop, BRUTE.charge.atk.hitStop)
+        runtime.shake = Math.max(runtime.shake, BRUTE.charge.atk.shake)
+      }
+      charging = a.chargeT < BRUTE.charge.duration
+    }
+
+    function groundSlam() {
+      const R = BRUTE.slam.radius, atkS = BRUTE.slam.atk
+      runtime.shake = Math.max(runtime.shake, atkS.shake)
+      runtime.hitStop = Math.max(runtime.hitStop, atkS.hitStop)
+      sfx.quake()
+      tmp.set(pos.x, 0.2, pos.z)
+      burst(tmp, FX_COLORS.spark, 60, 10, 0.16)
+      for (let i = 0; i < 36; i++) { // dust ring along the ground
+        const ang = (i / 36) * Math.PI * 2
+        tmp2.set(Math.cos(ang) * 9, 0.6, Math.sin(ang) * 9)
+        emit(tmp, tmp2, 0.5, FX_COLORS.spark, 0.12, 3)
+      }
+      for (const e of runtime.enemies) {
+        if (!e.alive) continue
+        const dx = e.pos.x - pos.x, dz = e.pos.z - pos.z, d = Math.hypot(dx, dz)
+        if (d > R + (e.radius ?? 0) || Math.abs(e.pos.y - pos.y) > 3 + (e.radius ?? 0)) continue
+        damageEnemy(e, atkS, d > 0.01 ? dx / d : 0, d > 0.01 ? dz / d : 1)
+      }
+      for (const r of enemies()) {
+        const dx = r.pos.x - pos.x, dz = r.pos.z - pos.z, d = Math.hypot(dx, dz)
+        if (d > R || Math.abs(r.pos.y - pos.y) > 2.5) continue
+        sendHit(r, atkS.damage * PVP.katanaDamage, d > 0.01 ? dx / d : 0, d > 0.01 ? dz / d : 1, atkS.knock)
+      }
+    }
+
+    const atk = CB[a.combo]
     let attacking = a.swingT < atk.duration
-    if (!vesper && pressed('Mouse0') && !dodging) {
+    if (!vesper && !slamming && !charging && pressed('Mouse0') && !dodging) {
       if (attacking) { if (a.swingT / atk.duration >= K.comboWindow) a.buffered = true }
       else if (a.katanaCD === 0) startAttack(0)
     }
@@ -261,13 +354,13 @@ export function Player({ character }: PlayerProps) {
       a.swingT += dt
       const p = a.swingT / atk.duration
       if (p >= atk.hitStart && p <= atk.hitEnd) strike(ATTACKER.player, a.swingId, pos, facing.current, atk)
-      const last = a.combo === COMBO.length - 1
+      const last = a.combo === CB.length - 1
       if (a.buffered && !last && p >= atk.chainAt) startAttack(a.combo + 1)
       else if (a.swingT >= atk.duration) {
         a.swingT = Infinity
-        if (last) a.katanaCD = K.finisherRest
+        if (last) a.katanaCD = brute ? BRUTE.comboRest : K.finisherRest
       }
-      attacking = a.swingT < COMBO[a.combo].duration
+      attacking = a.swingT < CB[a.combo].duration
     }
 
     function startAttack(i: number) {
@@ -275,7 +368,7 @@ export function Player({ character }: PlayerProps) {
       a.swingT = 0
       a.buffered = false
       a.swingId = ++runtime.swingCounter
-      sfx.swing(i)
+      sfx.swing(brute ? 0 : i)
       // Commit to a direction: steering input, else where the camera looks; then aim-assist onto a nearby enemy.
       const dir = moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z)
       facing.current = aimAssist(pos, dir)
@@ -320,15 +413,16 @@ export function Player({ character }: PlayerProps) {
 
     // Attacks commit you: barely any steering, plus a step-in lunge during the cut.
     const wading = Math.hypot(t.x - MAP.pond.x, t.z - MAP.pond.z) < MAP.pond.r && t.y < 1.5
-    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1)
+    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1) * (brute ? BRUTE.speed : 1) * (slamming ? 0.05 : 1)
     let pushX = 0, pushZ = 0
     if (attacking) {
-      const cur = COMBO[a.combo]
+      const cur = CB[a.combo]
       const p = a.swingT / cur.duration
       const lunge = p > cur.hitStart - 0.12 && p < cur.hitEnd ? cur.lunge : 0
       pushX = Math.sin(facing.current) * lunge
       pushZ = Math.cos(facing.current) * lunge
     }
+    if (charging) { pushX = a.chargeDir.x * BRUTE.charge.speed; pushZ = a.chargeDir.z * BRUTE.charge.speed }
     if (dodging) {
       const f = 1 - a.dodgeT / D.duration
       pushX = a.dodgeDir.x * D.speed * f
@@ -341,10 +435,10 @@ export function Player({ character }: PlayerProps) {
 
     const v = b.linvel()
     const blend = 1 - Math.exp(-PLAYER.accel * dt)
-    const steer = dodging ? 0 : 1
+    const steer = dodging || charging ? 0 : 1
     const vx = THREE.MathUtils.lerp(v.x, move.x * speed * steer + pushX, blend)
     const vz = THREE.MathUtils.lerp(v.z, move.z * speed * steer + pushZ, blend)
-    let vy = grounded && pressed('Space') && !attacking ? (vesper ? V.jump : PLAYER.jump) : v.y
+    let vy = grounded && pressed('Space') && !attacking && !slamming && !charging ? (vesper ? V.jump : PLAYER.jump) : v.y
     let fx = vx, fz = vz
 
     if (vesper) {
@@ -393,7 +487,7 @@ export function Player({ character }: PlayerProps) {
     if (vesper && a.aimHold > 0) {
       camera.getWorldDirection(aimDir)
       facing.current = dampAngle(facing.current, Math.atan2(aimDir.x, aimDir.z), 25, dt) // strafe while shooting
-    } else if (moving && !attacking && !dodging && !a.climbing) facing.current = dampAngle(facing.current, Math.atan2(move.x, move.z), PLAYER.turnRate, dt)
+    } else if (moving && !attacking && !dodging && !slamming && !charging && !a.climbing) facing.current = dampAngle(facing.current, Math.atan2(move.x, move.z), PLAYER.turnRate, dt)
     if (visual.current) visual.current.rotation.y = facing.current
 
     const hSpeed = Math.hypot(vx, vz)
@@ -411,7 +505,9 @@ export function Player({ character }: PlayerProps) {
     }
     anim.current.state = a.climbing ? 'climb' : !grounded ? 'jump' : hSpeed > 0.5 ? 'run' : 'idle'
     anim.current.speed = Math.min(hSpeed, PLAYER.speed * 1.3)
-    anim.current.attack = attacking ? Math.min(1, a.swingT / COMBO[a.combo].duration) : -1
+    anim.current.attack = attacking ? Math.min(1, a.swingT / CB[a.combo].duration) : -1
+    anim.current.slam = slamming ? Math.min(1, a.slamT / SLAM_TIME) : -1
+    anim.current.charge = charging
     anim.current.combo = a.combo
     anim.current.dodge = dodging ? a.dodgeT / D.duration : -1
     anim.current.shield = shielding
@@ -448,7 +544,8 @@ export function Player({ character }: PlayerProps) {
     a.netTimer = Math.min(a.netTimer + realDt, 0.1)
     if (a.netTimer < 0.05) return
     a.netTimer -= 0.05
-    sendState(runtime.player.pos, facing.current, anim.current, useGameStore.getState().health)
+    const { health, maxHealth } = useGameStore.getState()
+    sendState(runtime.player.pos, facing.current, anim.current, Math.round((health / maxHealth) * 100)) // hp as % of max
   }
 
   // Dev only: window.__dev.tp(x, z, yaw, pitch) jumps the player/camera somewhere (used for screenshots).

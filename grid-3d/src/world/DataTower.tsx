@@ -8,7 +8,7 @@ import { burst, emit, FX_COLORS } from '../game/fx'
 import { killEnemy } from '../game/combat'
 import { useGameStore } from '../store/gameStore'
 import { PALETTE } from './glow'
-import { net, send } from '../net/net'
+import { enemies, net, send } from '../net/net'
 import * as sfx from '../audio/sfx'
 import { useCastShadow } from './shadows'
 
@@ -188,7 +188,7 @@ export function DataTower() {
       const inZone = (q: THREE.Vector3) => Math.hypot(q.x - ORIGIN.x, q.z - ORIGIN.z) < RI - 0.3 && q.y < 3
       const mine = playing && inZone(p)
       let others = 0
-      for (const r of net.remotes.values()) if (!r.dead && inZone(r.pos)) others++
+      for (const r of enemies()) if (inZone(r.pos)) others++
       const holding = mine && others === 0
       fx.hold = holding ? fx.hold + dt : 0
       if (fx.hold >= TOWER.scoreEvery) {

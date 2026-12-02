@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { ATTACKER, runtime, type EnemyState } from './runtime'
 import { ENEMY, PVP, type AttackDef } from './config'
-import { net, sendHit } from '../net/net'
+import { enemies, send, sendHit } from '../net/net'
 import { burst, FX_COLORS } from './fx'
 import { useGameStore } from '../store/gameStore'
 import { spawnDamageNumber } from './DamageNumbers'
@@ -23,10 +23,11 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
     const dx = e.pos.x - origin.x
     const dz = e.pos.z - origin.z
     const d = Math.hypot(dx, dz)
-    if (d > atk.range || Math.abs(e.pos.y - origin.y) > 2) continue
+    const r = e.radius ?? 0
+    if (d > atk.range + r || Math.abs(e.pos.y - origin.y) > 2 + r) continue
     const nx = d > 1e-3 ? dx / d : fx
     const nz = d > 1e-3 ? dz / d : fz
-    if (nx * fx + nz * fz < minDot) continue
+    if (nx * fx + nz * fz < minDot && d > r) continue
 
     e.lastSwing[attacker] = swingId
     damageEnemy(e, atk, nx, nz)
@@ -34,8 +35,8 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
   }
 
   // Online: the same cone test against other players; the victim applies the damage.
-  for (const r of net.remotes.values()) {
-    if (r.dead || r.lastSwing[attacker] === swingId) continue
+  for (const r of enemies()) {
+    if (r.lastSwing[attacker] === swingId) continue
     const dx = r.pos.x - origin.x
     const dz = r.pos.z - origin.z
     const d = Math.hypot(dx, dz)
@@ -57,6 +58,15 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
 }
 
 export function damageEnemy(e: EnemyState, atk: AttackDef, nx: number, nz: number): void {
+  if (e.boss) { // online event boss: the relay owns its hp
+    send({ t: 'bossHit', d: atk.damage })
+    spawnDamageNumber(e.pos, atk.damage)
+    useGameStore.getState().markHit()
+    sfx.hit(e.pos)
+    e.flash = 0.15
+    burst(e.pos, FX_COLORS.spark, 14 + atk.damage * 6, 6 + atk.knock * 0.3)
+    return
+  }
   e.hp -= atk.damage
   spawnDamageNumber(e.pos, atk.damage)
   const store = useGameStore.getState()

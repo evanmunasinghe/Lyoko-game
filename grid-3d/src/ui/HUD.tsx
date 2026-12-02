@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useGameStore, type AbilityId } from '../store/gameStore'
-import { BOUNTY, CHARACTERS, PVP, RELICS } from '../game/config'
+import { BOSS, BOUNTY, CHARACTERS, EVENTS, PVP, RELICS, TEAMS } from '../game/config'
 import { net } from '../net/net'
 import { activeBuff, runtime, screenAngle } from '../game/runtime'
 import { zoneState } from '../world/CursedZone'
@@ -44,12 +44,24 @@ function OnlineStatus() {
   useSecondTick(250)
   const me = useGameStore((s) => s.roster.find((p) => p.id === net.id))
   const match = useGameStore((s) => s.match)
+  const event = useGameStore((s) => s.event)
+  const now = Date.now()
+  const ev = event && now < event.endAt ? EVENTS[event.kind] : null
   const buff = activeBuff()
   const z = zoneState, p = runtime.player.pos
   const dist = Math.hypot(z.x - p.x, z.z - p.z)
   const arrow = screenAngle(Math.atan2(z.x - p.x, z.z - p.z))
   return (
     <div className="hud__online">
+      {ev && event && (
+        <>
+          {now - event.startAt < 4000 && <div key={event.startAt} className="event-banner" style={{ ['--c' as string]: ev.color }}><b>{ev.name}</b><span>{ev.blurb}</span></div>}
+          <div className="event-chip" style={{ ['--c' as string]: ev.color }}>{ev.name} · {clock(event.endAt - now)}</div>
+          {event.kind === 'boss' && net.bossHp > 0 && (
+            <div className="boss-bar"><small>The Hungry One</small><div><i style={{ width: `${(net.bossHp / BOSS.hp) * 100}%` }} /></div></div>
+          )}
+        </>
+      )}
       {match && !match.over && (
         <div className={`zone-chip zone-chip--${z.status}`}>
           <i className="zone-chip__arrow" style={{ transform: `rotate(${arrow}deg)` }}>▲</i>
@@ -79,19 +91,29 @@ function Scoreboard() {
   const feed = useGameStore((s) => s.feed)
   const match = useGameStore((s) => s.match)
   const now = useSecondTick()
-  const sorted = [...roster].sort((a, b) => b.points - a.points || b.kills - a.kills || a.deaths - b.deaths)
+  const teams = match?.mode === 'teams'
+  const sorted = [...roster].sort((a, b) => (teams ? a.team - b.team : 0) || b.points - a.points || b.kills - a.kills || a.deaths - b.deaths)
+  const myTeam = roster.find((p) => p.id === net.id)?.team ?? -1
   return (
     <section className="panel hud__mission">
       <div className="panel__title scoreboard__head">
         <span>ARENA · {roster.length}/10</span>
         {match && !match.over && <b className="match-timer">{clock(match.endsAt - now)}</b>}
       </div>
-      <p className="scoreboard__goal">First to {PVP.scoreLimit}: kills, bounties, the tower and the cursed zone score</p>
+      {teams && match ? (
+        <div className="team-score">
+          <b style={{ color: TEAMS.colors[0] }}>{TEAMS.names[0]} {match.teamPoints[0]}</b>
+          <small>first to {TEAMS.scoreLimit}{myTeam >= 0 ? ` · you: ${TEAMS.names[myTeam]}` : ''}</small>
+          <b style={{ color: TEAMS.colors[1] }}>{match.teamPoints[1]} {TEAMS.names[1]}</b>
+        </div>
+      ) : (
+        <p className="scoreboard__goal">First to {PVP.scoreLimit}: kills, bounties, the tower and the cursed zone score</p>
+      )}
       <table className="scoreboard">
         <thead><tr><th>Player</th><th>PTS</th><th>K</th><th>D</th></tr></thead>
         <tbody>
           {sorted.map((p) => (
-            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td>{p.name}{p.streak >= BOUNTY.streak && <span className="streak"> ☠{p.streak}</span>}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
+            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td style={teams && p.team >= 0 ? { borderLeft: `3px solid ${TEAMS.colors[p.team]}`, paddingLeft: 6 } : undefined}>{p.name}{p.streak >= BOUNTY.streak && <span className="streak"> ☠{p.streak}</span>}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
           ))}
         </tbody>
       </table>

@@ -12,6 +12,7 @@ import { Darts } from './game/Darts'
 import { Particles } from './world/Particles'
 import { RemotePlayers } from './game/RemotePlayers'
 import { Relics } from './game/Relics'
+import { Boss } from './game/Boss'
 import { CursedZone } from './world/CursedZone'
 import { DamageNumbers } from './game/DamageNumbers'
 import { disconnect } from './net/net'
@@ -55,7 +56,7 @@ export default function App() {
             {/* key remounts the player on restart, resetting all its refs. */}
             <Player key={`${character}${runId}`} character={character} />
             {character === 'kaito' ? <Clones key={`c${runId}`} /> : <Darts />}
-            {online ? <><RemotePlayers /><Relics /><CursedZone /></> : <Enemies key={`e${runId}`} />}
+            {online ? <><RemotePlayers /><Relics /><CursedZone /><Boss /></> : <Enemies key={`e${runId}`} />}
             <Particles />
             <DamageNumbers />
           </Physics>

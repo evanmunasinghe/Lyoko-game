@@ -17,6 +17,9 @@ export interface AnimState {
   aimPitch: number // radians, + = aiming up
   shield: boolean
   flip: number // air-jump flip progress 0..1, or -1
+  // Bhima only:
+  slam: number // Ground Slam progress 0..1, or -1
+  charge: boolean
 }
 
 export interface CharacterModelProps {
@@ -25,4 +28,4 @@ export interface CharacterModelProps {
   variant?: 'default' | 'clone'
 }
 
-export const newAnimState = (): AnimState => ({ state: 'idle', speed: 0, attack: -1, combo: 0, dodge: -1, aim: -1, aimPitch: 0, shield: false, flip: -1 })
+export const newAnimState = (): AnimState => ({ state: 'idle', speed: 0, attack: -1, combo: 0, dodge: -1, aim: -1, aimPitch: 0, shield: false, flip: -1, slam: -1, charge: false })

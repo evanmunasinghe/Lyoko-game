@@ -147,7 +147,8 @@ export function MatchEndOverlay() {
   const match = useGameStore((s) => s.match)
   const now = useSecondTick()
   if (!match) return null
-  const won = match.standings[0]?.id === net.id
+  const myTeam = match.standings.find((p) => p.id === net.id)?.team ?? -1
+  const won = match.mode === 'teams' ? match.winnerTeam === myTeam : match.standings[0]?.id === net.id
   return (
     <div className={`overlay ${won ? '' : 'overlay--danger'}`}>
       <div className="panel menu">

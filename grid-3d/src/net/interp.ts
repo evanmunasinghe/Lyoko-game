@@ -66,6 +66,7 @@ function blendAnim(out: AnimState, aa: AnimState, ba: AnimState, k: number): voi
   out.attack = aa.combo === ba.combo ? blendProgress(aa.attack, ba.attack, k) : ba.attack
   out.dodge = blendProgress(aa.dodge, ba.dodge, k)
   out.flip = blendProgress(aa.flip, ba.flip, k)
+  out.slam = blendProgress(aa.slam, ba.slam, k)
   out.aim = aa.aim >= 0 && ba.aim >= 0 ? lerp(aa.aim, ba.aim, k) : ba.aim
 }
 

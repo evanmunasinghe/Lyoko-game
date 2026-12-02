@@ -132,6 +132,24 @@ export function death(): void {
   tone(o, 'sine', 210, 40, 0.9, 0.3)
 }
 
+/** Map event: a long, low horn. */
+export function horn(): void {
+  const o = out(); if (!o) return
+  const lp = ctx!.createBiquadFilter()
+  lp.type = 'lowpass'
+  lp.frequency.value = 500
+  lp.connect(o)
+  tone(lp, 'sawtooth', 73, 70, 1.8, 0.35)
+  tone(lp, 'sawtooth', 110, 104, 1.8, 0.25, 0.15)
+}
+
+/** Boss shockwave: deep thump + rumble. */
+export function quake(pos?: THREE.Vector3): void {
+  const o = out(pos); if (!o) return
+  tone(o, 'sine', 90, 30, 0.6, 0.8)
+  hiss(o, 'lowpass', 600, 80, 0.7, 0.5)
+}
+
 export function respawn(): void {
   const o = out(); if (!o) return
   tone(o, 'sine', 220, 880, 0.5, 0.18)

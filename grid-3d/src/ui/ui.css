@@ -132,7 +132,7 @@ kbd {
 .menu__danger { color: #ff5a64 !important; text-shadow: 0 0 18px rgba(255, 70, 90, 0.7) !important; }
 
 /* Character select on the main menu */
-.char-select { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 4px; }
+.char-select { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 4px; }
 .char-card {
   --accent: var(--cyan);
   text-align: left; cursor: pointer; padding: 10px 12px; color: var(--text); font: inherit;
@@ -266,10 +266,12 @@ kbd {
 .title-menu__sub { display: flex; flex-direction: column; gap: 12px; padding: 22px; background: var(--panel); border: 1px solid var(--line); backdrop-filter: blur(6px); }
 .title-menu__sub h2 { margin: 0; font: 700 13px 'Cinzel', Georgia, serif; letter-spacing: 0.25em; color: var(--rot); text-transform: uppercase; }
 
-.title-screen__chars { grid-area: chars; max-width: 560px; }
+.title-screen__chars { grid-area: chars; max-width: 780px; }
 .title-screen__chars .char-select { margin: 0; }
 .overlay .char-card { --accent: var(--blood); background: rgba(10, 4, 6, 0.78); border-color: rgba(232, 220, 196, 0.14); border-radius: 0; padding: 14px 16px; }
 .overlay .char-card--vesper { --accent: var(--ember); }
+.overlay .char-card--brute { --accent: #d9a05a; }
+@media (max-width: 720px) { .char-select { grid-template-columns: 1fr; } }
 
 /* Embers drifting up from the bottom */
 .embers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -334,3 +336,22 @@ kbd {
 @keyframes huntpulse { 50% { box-shadow: 0 0 22px rgba(255, 30, 40, 0.9); } }
 .nametag__hunted { display: block; color: #ff3a44; font-size: 11px; letter-spacing: 0.12em; }
 .scoreboard .streak { color: #ff5a64; font-size: 11px; }
+.team-score { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 6px 0 2px; font-size: 18px; }
+.team-score small { font-size: 10px; letter-spacing: 0.12em; color: var(--muted); text-transform: uppercase; text-align: center; }
+.nametag--team0 span { color: #ff6b78; }
+.nametag--team1 span { color: #6ba8ff; }
+.nametag--team0 .nametag__hp div { background: #ff3b4e; }
+.nametag--team1 .nametag__hp div { background: #3b8bff; }
+/* Map events */
+.event-chip { padding: 4px 12px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--c); border: 1px solid var(--c); background: rgba(0, 0, 0, 0.55); }
+.event-banner {
+  position: fixed; top: 34%; left: 50%; white-space: nowrap; transform: translateX(-50%); text-align: center; pointer-events: none;
+  animation: eventIn 4s ease-out forwards;
+}
+.event-banner b { display: block; font: 400 clamp(22px, 3.4vw, 44px) 'Nosifer', 'Cinzel', serif; color: var(--c); text-shadow: 0 0 24px var(--c), 0 3px 0 #000; }
+.event-banner span { display: block; margin-top: 8px; font-size: 15px; letter-spacing: 0.15em; color: #f1e6d4; text-shadow: 0 0 6px #000; }
+@keyframes eventIn { 0% { opacity: 0; transform: translateX(-50%) scale(1.3); } 10%, 80% { opacity: 1; transform: translateX(-50%) scale(1); } 100% { opacity: 0; } }
+.boss-bar { width: 340px; text-align: center; }
+.boss-bar small { font-size: 10px; letter-spacing: 0.3em; text-transform: uppercase; color: #ff7a50; }
+.boss-bar div { height: 8px; margin-top: 3px; background: rgba(0, 0, 0, 0.6); border: 1px solid #ff4a2a; }
+.boss-bar i { display: block; height: 100%; background: linear-gradient(90deg, #8e0d17, #ff4a2a); box-shadow: 0 0 10px #ff4a2a; transition: width 0.2s; }

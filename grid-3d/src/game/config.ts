@@ -48,6 +48,34 @@ export const TOWER = {
   scoreEvery: 5, // online: seconds of holding the chamber alone per point
 } as const
 
+/** Red vs Blue: every other match, when at least 4 are online (decided by the relay). */
+export const TEAMS = {
+  scoreLimit: 35, // team points; must match the relay's TEAM_SCORE_LIMIT
+  names: ['Red', 'Blue'],
+  colors: ['#ff3b4e', '#3b8bff'],
+} as const
+
+export type EventKind = 'bloodmoon' | 'fog' | 'relicrain' | 'boss'
+
+/** Online map events (the relay picks one every ~90s, lasting 30s). */
+export const EVENTS: Record<EventKind, { name: string; blurb: string; color: string }> = {
+  bloodmoon: { name: 'Blood Moon', blurb: 'All points are doubled', color: '#ff2a36' },
+  fog: { name: 'Fog of the Hungry', blurb: 'Nametags hidden. Ambush them', color: '#9aa8b8' },
+  relicrain: { name: 'Relic Rain', blurb: 'Every relic is back', color: '#ffd23a' },
+  boss: { name: 'The Hungry One', blurb: 'A beast rises by the tower. Final blow: +5 and full heal', color: '#ff5a2a' },
+}
+
+/** The event boss: hovers by the tower, sends out a shockwave every `every` seconds (hp is on the relay). */
+export const BOSS = {
+  pos: [0, -72] as [number, number],
+  hp: 60, // must match the relay's BOSS_HP
+  points: 5,
+  radius: 1.6, // body radius for hit tests
+  scale: 3.2,
+  every: 4, windup: 1.2, // shockwave timing (seconds, from the event start)
+  waveRange: 9, waveDamage: 22, waveKnock: 14,
+}
+
 export type RelicKind = 'rage' | 'ghost' | 'haste' | 'mend'
 
 /** Online power-ups. Slots and respawn are decided by the relay (RELIC_SLOTS must match spots.length). */
@@ -118,6 +146,25 @@ export const ABILITY = {
   energy: { max: 100, regen: 14, regenDelay: 0.8 },
 } as const
 
+/** Bhima, the heavy brawler: slow and tough, gauntlet punches, Ground Slam, Charge. Poses live in BruteModel. */
+export const BRUTE = {
+  hp: 140,
+  speed: 0.85, // × PLAYER.speed
+  combo: [
+    { duration: 0.42, hitStart: 0.35, hitEnd: 0.55, chainAt: 0.55, lunge: 3, range: 2.3, arc: Math.PI * 0.6, damage: 1, knock: 9, stun: 0.4, hitStop: 0.07, shake: 0.3 },
+    { duration: 0.6, hitStart: 0.4, hitEnd: 0.6, chainAt: 1, lunge: 5, range: 2.5, arc: Math.PI * 0.8, damage: 1.5, knock: 16, stun: 0.7, hitStop: 0.1, shake: 0.55 },
+  ] as AttackDef[],
+  comboRest: 0.3,
+  slam: {
+    windup: 0.4, recover: 0.35, radius: 4.5, cost: 25, cooldown: 6,
+    atk: { duration: 0, hitStart: 0, hitEnd: 0, chainAt: 0, lunge: 0, range: 0, arc: 0, damage: 2, knock: 18, stun: 1, hitStop: 0.12, shake: 0.9 } as AttackDef,
+  },
+  charge: {
+    duration: 1.0, speed: 16, cost: 20, cooldown: 8,
+    atk: { duration: 0, hitStart: 0, hitEnd: 0, chainAt: 0, lunge: 0, range: 1.9, arc: Math.PI * 0.9, damage: 1.5, knock: 20, stun: 1, hitStop: 0.1, shake: 0.7 } as AttackDef,
+  },
+}
+
 export const CLONE = { aggro: 9, speed: 9, sprintSpeed: 15, attackRange: 2.0, attackCooldown: 0.7 } as const
 
 export const ENEMY = {
@@ -157,7 +204,7 @@ export const VESPER = {
   mantle: { up: 5, forward: 4 },
 } as const
 
-export type CharacterId = 'kaito' | 'vesper'
+export type CharacterId = 'kaito' | 'vesper' | 'brute'
 
 /** Menu, HUD and controls text per character. Slots: [ability id, key, HUD name]. */
 export const CHARACTERS = {
@@ -167,6 +214,13 @@ export const CHARACTERS = {
     blurb: ['3-hit katana combo', 'Dodge with i-frames', 'Triplicate: two fighting clones'],
     slots: [['katana', 'LMB', 'Katana'], ['sprint', 'Shift', 'Supersprint'], ['triplicate', 'Q', 'Triplicate']],
     controls: [['Left click', 'Katana (click again to combo)'], ['Right click', 'Dodge'], ['Shift', 'Supersprint (toggle)'], ['Q', 'Triplicate']],
+  },
+  brute: {
+    name: 'Bhima',
+    title: 'Iron Brawler',
+    blurb: ['Gauntlet punches, 140 life', 'Ground Slam: knocks everyone back', 'Charge: rush and bowl them over'],
+    slots: [['punch', 'LMB', 'Gauntlets'], ['slam', 'RMB', 'Ground Slam'], ['charge', 'Q', 'Charge']],
+    controls: [['Left click', 'Gauntlet punches (click again to combo)'], ['Right click', 'Ground Slam'], ['Q', 'Charge'], ['Shift', 'Supersprint (toggle)']],
   },
   vesper: {
     name: 'Mahinda',

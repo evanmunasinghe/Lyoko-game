@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { PLAYER, PVP, VESPER } from './config'
-import { net, sendHit } from '../net/net'
+import { enemies, sendHit } from '../net/net'
 import { gameDt, runtime } from './runtime'
 import { damageEnemy } from './combat'
 import { emit, FX_COLORS } from './fx'
@@ -52,8 +52,7 @@ export function Darts() {
         // Swept hit test: closest point on this frame's segment to each drone.
         seg.subVectors(d.pos, prev)
         const len2 = Math.max(seg.lengthSq(), 1e-6)
-        if (d.own) for (const r of net.remotes.values()) {
-          if (r.dead) continue
+        if (d.own) for (const r of enemies()) {
           rel.subVectors(r.pos, prev)
           const u = THREE.MathUtils.clamp(rel.dot(seg) / len2, 0, 1)
           rel.addScaledVector(seg, -u) // closest point → player center
@@ -68,7 +67,7 @@ export function Darts() {
           if (!e.alive) continue
           rel.subVectors(e.pos, prev)
           const u = THREE.MathUtils.clamp(rel.dot(seg) / len2, 0, 1)
-          if (rel.addScaledVector(seg, -u).length() > VESPER.dartRadius) continue
+          if (rel.addScaledVector(seg, -u).length() > VESPER.dartRadius + (e.radius ?? 0)) continue
           const n = Math.hypot(d.vel.x, d.vel.z) || 1
           damageEnemy(e, VESPER.dart, d.vel.x / n, d.vel.z / n)
           runtime.hitStop = Math.max(runtime.hitStop, VESPER.dart.hitStop)

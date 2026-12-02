@@ -38,7 +38,7 @@ function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
 }
 
 /** Shared geometry + materials for every drone (only the body material is per-drone, for hit flashes). */
-function droneLook() {
+export function droneLook() {
   // Virus-capsid spikes: one per icosahedron vertex, pointing outward.
   const dirs: THREE.Vector3[] = []
   const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed().getAttribute('position')

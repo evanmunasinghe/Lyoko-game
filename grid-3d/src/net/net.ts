@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { newAnimState, type AnimState } from '../characters/types'
-import { BOUNTY, RELICS, type CharacterId, type RelicKind } from '../game/config'
+import { BOSS, BOUNTY, EVENTS, RELICS, type CharacterId, type RelicKind } from '../game/config'
 import { activeBuff, runtime } from '../game/runtime'
 import { fireDart } from '../game/Darts'
 import { burst, FX_COLORS } from '../game/fx'
@@ -32,6 +32,7 @@ export const net = {
   ws: null as WebSocket | null,
   remotes: new Map<number, Remote>(),
   relics: [] as { kind: RelicKind; readyAt: number }[], // readyAt in local Date.now() ms
+  bossHp: 0, // event boss, from the relay
 }
 
 export function send(m: object): void {
@@ -101,7 +102,15 @@ export function disconnect(): void {
 function localMatch(match: any, serverNow: number, standings: RosterEntry[]): MatchState {
   const toLocal = (t: number) => Date.now() + (t - serverNow)
   net.relics = (match.relics ?? []).map((r: { kind: RelicKind; readyAt: number }) => ({ kind: r.kind, readyAt: toLocal(r.readyAt) }))
-  return { ...match, startAt: toLocal(match.startAt ?? match.endsAt - 300000), endsAt: toLocal(match.endsAt), nextAt: match.nextAt ? toLocal(match.nextAt) : undefined, standings }
+  setEvent(match.event, serverNow)
+  return { mode: 'ffa', teamPoints: [0, 0], ...match, startAt: toLocal(match.startAt ?? match.endsAt - 300000), endsAt: toLocal(match.endsAt), nextAt: match.nextAt ? toLocal(match.nextAt) : undefined, standings }
+}
+
+/** Map event from the relay (server times) → store, in local time. */
+function setEvent(ev: any, serverNow: number): void {
+  const toLocal = (t: number) => Date.now() + (t - serverNow)
+  net.bossHp = ev?.bossHp ?? 0
+  useGameStore.getState().setEvent(ev ? { kind: ev.kind, startAt: toLocal(ev.startAt), endAt: toLocal(ev.endAt) } : null)
 }
 
 function onMessage(m: any): void {
@@ -109,6 +118,7 @@ function onMessage(m: any): void {
   switch (m.t) {
     case 'roster':
       store.setRoster(m.players as RosterEntry[])
+      if (m.teamPoints && store.match) store.setMatch({ ...store.match, teamPoints: m.teamPoints })
       for (const id of net.remotes.keys()) if (!m.players.some((p: RosterEntry) => p.id === id)) net.remotes.delete(id)
       break
     case 'state': {
@@ -130,6 +140,7 @@ function onMessage(m: any): void {
       store.setMatch(localMatch(m.match, m.now, []))
       store.setKilledBy('')
       runtime.buff = null
+      store.pushFeed(m.match.mode === 'teams' ? 'New match: Red vs Blue, no friendly fire' : 'New match: free-for-all')
       store.restart() // everyone respawns with full health at a random spawn
       break
     case 'leave':
@@ -141,6 +152,21 @@ function onMessage(m: any): void {
       break
     case 'hit':
       takeHit(m)
+      break
+    case 'event':
+      setEvent(m.event, m.now)
+      if (m.relics) net.relics = m.relics.map((r: { kind: RelicKind; readyAt: number }) => ({ kind: r.kind, readyAt: Date.now() + (r.readyAt - m.now) }))
+      if (m.event) {
+        store.pushFeed(`${EVENTS[m.event.kind as keyof typeof EVENTS].name}: ${EVENTS[m.event.kind as keyof typeof EVENTS].blurb}`)
+        sfx.horn()
+      }
+      break
+    case 'boss':
+      net.bossHp = m.hp
+      if (m.hp === 0) {
+        store.pushFeed(`${m.by === net.id ? 'You' : nameOf(m.by)} slew the Hungry One (+${BOSS.points})`)
+        if (m.by === net.id) { store.heal(); store.markKill('The Hungry One'); sfx.kill() }
+      }
       break
     case 'relic': {
       net.relics[m.slot] = { kind: m.kind, readyAt: Date.now() + (m.readyAt - m.now) }
@@ -182,8 +208,20 @@ function takeHit(m: { from: number; d: number; k: [number, number] }): void {
   }
 }
 
+/** Teams mode: is this player on my side? (No friendly fire, they don't contest zones.) */
+export function isTeammate(id: number): boolean {
+  const { match, roster } = useGameStore.getState()
+  if (match?.mode !== 'teams') return false
+  const mine = roster.find((p) => p.id === net.id)?.team ?? -1
+  return mine >= 0 && roster.find((p) => p.id === id)?.team === mine
+}
+
+/** Remote players that can hurt or contest me (alive, not a teammate). */
+export const enemies = (): Remote[] => [...net.remotes.values()].filter((r) => !r.dead && !isTeammate(r.id))
+
 /** Called by combat/darts when our attack lands on another player. */
 export function sendHit(r: Remote, damage: number, nx: number, nz: number, knock: number): void {
+  if (isTeammate(r.id)) return
   const buff = activeBuff()
   if (buff === 'rage') damage = Math.round(damage * RELICS.kinds.rage.damage!)
   if (buff === 'ghost') runtime.buff = null // attacking reveals you

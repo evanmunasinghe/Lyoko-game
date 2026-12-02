@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { CHARACTERS, type CharacterId } from '../game/config'
+import { BRUTE, CHARACTERS, type CharacterId, type EventKind } from '../game/config'
 import * as sfx from '../audio/sfx'
 
 // Only low-frequency UI state lives here. Per-frame data (positions,
@@ -8,7 +8,7 @@ import * as sfx from '../audio/sfx'
 
 export type Phase = 'menu' | 'playing' | 'paused' | 'gameover'
 export type Quality = 'high' | 'low'
-export type AbilityId = 'katana' | 'sprint' | 'triplicate' | 'darts' | 'shield'
+export type AbilityId = 'katana' | 'sprint' | 'triplicate' | 'darts' | 'shield' | 'punch' | 'slam' | 'charge'
 
 export interface AbilityHud {
   active: boolean
@@ -38,12 +38,22 @@ export interface TowerPrompt {
 /** Online match, with server times converted to local Date.now() ms. */
 export interface MatchState {
   id: number
+  mode: 'ffa' | 'teams'
+  teamPoints: [number, number]
+  winnerTeam?: number // teams mode, once over: 0 red, 1 blue, -1 draw
   startAt: number
   endsAt: number
   over: boolean
   winner: string | null
   nextAt?: number // when the next match starts (only once over)
   standings: RosterEntry[] // final table, once over
+}
+
+/** Active online map event (times in local Date.now() ms). */
+export interface MapEvent {
+  kind: EventKind
+  startAt: number
+  endAt: number
 }
 
 /** One player in the online room (from the server). */
@@ -55,6 +65,7 @@ export interface RosterEntry {
   deaths: number
   points: number
   streak: number
+  team: number // 0 red, 1 blue, -1 free-for-all
 }
 
 interface GameState extends HudSync {
@@ -86,6 +97,8 @@ interface GameState extends HudSync {
   setOnline: (online: boolean) => void
   roster: RosterEntry[]
   match: MatchState | null
+  event: MapEvent | null
+  setEvent: (event: MapEvent | null) => void
   setMatch: (match: MatchState | null) => void
   setRoster: (roster: RosterEntry[]) => void
   feed: { id: number; text: string }[] // recent kills, newest last
@@ -112,8 +125,10 @@ const firstMission = (): Mission => ({
 })
 
 const ready = (): AbilityHud => ({ active: false, cooldown: 0, label: 'READY' })
+const maxHp = (character: CharacterId) => (character === 'brute' ? BRUTE.hp : 100)
 const freshRun = (character: CharacterId) => ({
-  health: 100,
+  health: maxHp(character),
+  maxHealth: maxHp(character),
   energy: 100,
   kills: 0,
   hitAt: 0,
@@ -129,7 +144,6 @@ export const useGameStore = create<GameState>()((set, get) => ({
   setCharacter: (character) => set({ character, ...freshRun(character) }),
   quality: 'high',
   runId: 0,
-  maxHealth: 100,
   maxEnergy: 100,
   sector: 'Digital Forest',
   ...freshRun('kaito'),
@@ -159,9 +173,11 @@ export const useGameStore = create<GameState>()((set, get) => ({
   },
   restart: () => set((s) => ({ ...freshRun(s.character), runId: s.runId + 1, phase: 'playing' })),
   online: false,
-  setOnline: (online) => set(online ? { online } : { online, roster: [], feed: [], match: null }),
+  setOnline: (online) => set(online ? { online } : { online, roster: [], feed: [], match: null, event: null }),
   match: null,
   setMatch: (match) => set({ match }),
+  event: null,
+  setEvent: (event) => set({ event }),
   roster: [],
   setRoster: (roster) => set({ roster }),
   feed: [],

@@ -4,6 +4,7 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
+import { BruteModel } from '../characters/BruteModel'
 import type { CharacterModelProps } from '../characters/types'
 import { useGameStore, type RosterEntry } from '../store/gameStore'
 import { net, remote, sampleRemote } from '../net/net'
@@ -12,9 +13,9 @@ import { burst, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
 import { useCastShadow } from '../world/shadows'
 import { radialTexture } from '../world/glow'
-import { BOUNTY, PLAYER, type CharacterId } from './config'
+import { BOUNTY, PLAYER, TEAMS, type CharacterId } from './config'
 
-const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel }
+const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel, brute: BruteModel }
 const FOOT = -(PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius)
 const PILLAR_H = 70
 // Hunted players: a red pillar of light above them, seen across the forest.
@@ -23,6 +24,10 @@ const pillarMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1020'
 
 // Bloodrage relic: a red glow sprite around them (a sprite, not a light: lights cost every pixel).
 const rageMat = new THREE.SpriteMaterial({ map: radialTexture('rgba(255,40,40,0.9)', 'rgba(255,0,0,0)'), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })
+
+// Teams mode: a colored ring at their feet.
+const teamRingGeo = new THREE.RingGeometry(0.55, 0.7, 32).rotateX(-Math.PI / 2)
+const teamRingMats = TEAMS.colors.map((c) => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(2.5), toneMapped: false, transparent: true, opacity: 0.8, depthWrite: false }))
 
 /** Ghost relic: fade every material of the model (they're per-instance, so only this avatar changes). */
 function setGhost(root: THREE.Object3D, ghost: boolean): void {
@@ -70,6 +75,7 @@ function RemoteAvatar({ player }: { player: RosterEntry }) {
   const rage = useRef<THREE.Sprite>(null)
   const ghosted = useRef(false)
   const hunted = player.streak >= BOUNTY.streak
+  const team = useGameStore((s) => (s.match?.mode === 'teams' ? player.team : -1))
 
   useFrame(() => {
     sampleRemote(r, performance.now())
@@ -81,7 +87,8 @@ function RemoteAvatar({ player }: { player: RosterEntry }) {
     if (hp.current) hp.current.style.width = `${Math.max(0, r.hp)}%`
     const ghost = r.buff === 'ghost'
     if (ghost !== ghosted.current && model.current) { setGhost(model.current, ghost); ghosted.current = ghost }
-    if (tag.current) tag.current.style.visibility = ghost ? 'hidden' : 'visible'
+    const fogged = useGameStore.getState().event?.kind === 'fog'
+    if (tag.current) tag.current.style.visibility = ghost || fogged ? 'hidden' : 'visible'
     if (rage.current) {
       rage.current.visible = r.buff === 'rage'
       rage.current.scale.setScalar(2.6 + Math.sin(performance.now() / 90) * 0.3)
@@ -102,7 +109,8 @@ function RemoteAvatar({ player }: { player: RosterEntry }) {
         </group>
         <sprite ref={rage} material={rageMat} visible={false} />
         {hunted && <mesh geometry={pillarGeo} material={pillarMat} />}
-        <Html position-y={1.4} center className="nametag" zIndexRange={[10, 0]} ref={tag}>
+        {team >= 0 && <mesh geometry={teamRingGeo} material={teamRingMats[team]} position-y={FOOT + 0.05} />}
+        <Html position-y={1.4} center className={`nametag ${team >= 0 ? `nametag--team${team}` : ''}`} zIndexRange={[10, 0]} ref={tag}>
           {hunted && <b className="nametag__hunted">☠ HUNTED · +{BOUNTY.points}</b>}
           <span>{player.name}</span>
           <div className="nametag__hp"><div ref={hp} /></div>
