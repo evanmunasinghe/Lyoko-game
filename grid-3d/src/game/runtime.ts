@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { AnimState } from '../characters/types'
 
 // Shared per-frame game state. Plain mutable objects, never React state:
 // systems (player, clones, enemies, fx) read and write this every frame
@@ -22,6 +23,14 @@ export interface EnemyState {
   dashHit: boolean // already hit the player during this charge
 }
 
+/** What other systems (networking) need to know about one Triplicate clone. */
+export interface CloneView {
+  visible: boolean
+  pos: THREE.Vector3 // body center
+  facing: number
+  anim: { current: AnimState }
+}
+
 export const runtime = {
   player: {
     pos: new THREE.Vector3(),
@@ -41,11 +50,22 @@ export const runtime = {
   sprinting: false,
   triplicateLeft: 0, // seconds of clones remaining
   enemies: [] as EnemyState[],
+  clones: [] as CloneView[], // Kaito's live clones (Clones.tsx), empty for Vesper
+  cameraYaw: 0, // for sound panning and the damage-direction indicator
   swingCounter: 0, // unique id generator for swings
 }
 
 /** Attacker ids for one-hit-per-swing bookkeeping. */
 export const ATTACKER = { player: 0, clone1: 1, clone2: 2 } as const
+
+/**
+ * Where a world direction (model convention: (sin a, 0, cos a)) appears on screen,
+ * in degrees clockwise from straight ahead. The camera looks along yaw + PI.
+ */
+export function screenAngle(worldAngle: number): number {
+  const rel = worldAngle - (runtime.cameraYaw + Math.PI)
+  return (-Math.atan2(Math.sin(rel), Math.cos(rel)) * 180) / Math.PI
+}
 
 /** Frame delta for gameplay + animation: zero during hit-stop, so a hit lands with weight. */
 export const gameDt = (dt: number): number => (runtime.hitStop > 0 ? 0 : dt)

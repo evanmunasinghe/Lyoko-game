@@ -8,6 +8,8 @@ import { burst, emit, FX_COLORS } from '../game/fx'
 import { killEnemy } from '../game/combat'
 import { useGameStore } from '../store/gameStore'
 import { PALETTE } from './glow'
+import { net, send } from '../net/net'
+import * as sfx from '../audio/sfx'
 
 const { radius: R, wall: WALL, height: H, chamberHeight: CH, doorAngle: DA, doorHeight: DH, plateRadius, holdTime } = TOWER
 const RI = R - WALL // inner radius
@@ -16,6 +18,14 @@ const ARC = Math.PI * 2 - DA * 2 // shell arc that leaves the doorway open (cent
 
 const RED = new THREE.Color('#ff2b2b')
 const CALM = new THREE.Color(PALETTE.cyan)
+// Online capture-zone colors: who is inside the chamber.
+type Zone = 'free' | 'mine' | 'theirs' | 'contested'
+const ZONE_COLORS: Record<Zone, THREE.Color> = {
+  free: new THREE.Color('#8a7dff'),
+  mine: CALM,
+  theirs: new THREE.Color(PALETTE.amber),
+  contested: RED,
+}
 const ORIGIN = new THREE.Vector3(...TOWER.position)
 
 /** Scrolling "data glyph" texture for the inner wall: dim characters on near-black, a few bright. */
@@ -143,7 +153,7 @@ export function DataTower() {
   const lightIn = useRef<THREE.PointLight>(null)
   const lightTop = useRef<THREE.PointLight>(null)
   const consoleRings = useRef<THREE.Group>(null)
-  const fx = useMemo(() => ({ calm: 0, rise: 0, moteT: 0, hud: 0, color: new THREE.Color(), pos: new THREE.Vector3(), vel: new THREE.Vector3() }), [])
+  const fx = useMemo(() => ({ calm: 0, rise: 0, moteT: 0, hud: 0, hold: 0, zone: 'free' as Zone, color: new THREE.Color(), pos: new THREE.Vector3(), vel: new THREE.Vector3() }), [])
 
   useFrame(({ clock }, realDt) => {
     const dt = gameDt(realDt)
@@ -155,17 +165,43 @@ export function DataTower() {
     // ---- Player interaction
     const p = runtime.player.pos
     const dist = Math.hypot(p.x - ORIGIN.x, p.z - ORIGIN.z)
-    const onPlate = playing && tw.state === 'active' && dist < plateRadius && Math.abs(p.y - 0.9) < 1
-    // Inside the chamber: new objective (setObjective is a no-op when unchanged).
-    if (playing && dist < RI - 0.2 && tw.state === 'active') store.setObjective('Stand on the core plate and hold E to deactivate the tower')
-    if (tw.state === 'active') {
-      tw.progress = onPlate && runtime.player.interact ? tw.progress + dt / holdTime : Math.max(0, tw.progress - (dt / holdTime) * 2)
-      if (tw.progress >= 1) deactivate()
-    }
     fx.hud += realDt
-    if (fx.hud > 0.1) {
-      fx.hud = 0
-      store.setTowerPrompt({ visible: onPlate, progress: Math.round(Math.min(1, tw.progress) * 20) / 20 })
+    const hudTick = fx.hud > 0.1
+    if (hudTick) fx.hud = 0
+    if (net.online) controlZone()
+    else {
+      const onPlate = playing && tw.state === 'active' && dist < plateRadius && Math.abs(p.y - 0.9) < 1
+      // Inside the chamber: new objective (setObjective is a no-op when unchanged).
+      if (playing && dist < RI - 0.2 && tw.state === 'active') store.setObjective('Stand on the core plate and hold E to deactivate the tower')
+      if (tw.state === 'active') {
+        tw.progress = onPlate && runtime.player.interact ? tw.progress + dt / holdTime : Math.max(0, tw.progress - (dt / holdTime) * 2)
+        if (tw.progress >= 1) deactivate()
+      }
+      if (hudTick) store.setTowerPrompt({ visible: onPlate, progress: Math.round(Math.min(1, tw.progress) * 20) / 20 })
+    }
+
+    /** Online: king of the hill. Alone inside the chamber → +1 point every TOWER.scoreEvery seconds. */
+    function controlZone() {
+      const inZone = (q: THREE.Vector3) => Math.hypot(q.x - ORIGIN.x, q.z - ORIGIN.z) < RI - 0.3 && q.y < 3
+      const mine = playing && inZone(p)
+      let others = 0
+      for (const r of net.remotes.values()) if (!r.dead && inZone(r.pos)) others++
+      const holding = mine && others === 0
+      fx.hold = holding ? fx.hold + dt : 0
+      if (fx.hold >= TOWER.scoreEvery) {
+        fx.hold -= TOWER.scoreEvery
+        send({ t: 'score' })
+        sfx.score()
+      }
+      tw.progress = fx.hold / TOWER.scoreEvery // drives the progress arc around the plate
+      fx.zone = mine ? (others ? 'contested' : 'mine') : others ? 'theirs' : 'free'
+      if (hudTick) {
+        store.setTowerPrompt({
+          visible: mine,
+          progress: Math.round(tw.progress * 20) / 20,
+          label: holding ? `Holding the tower · +1 point every ${TOWER.scoreEvery}s` : 'Contested! Clear the tower to score',
+        })
+      }
     }
 
     function deactivate() {
@@ -179,11 +215,14 @@ export function DataTower() {
     }
 
     // ---- Visual state: red & aura while active, calm cyan once off.
+    // Online: color shows who holds the chamber; the aura burns only while contested.
     const off = tw.state === 'off'
-    fx.calm = THREE.MathUtils.damp(fx.calm, off ? 1 : 0, 1.2, realDt)
-    fx.rise = THREE.MathUtils.damp(fx.rise, off ? 1 : 0, 2, realDt)
+    const auraTarget = net.online ? (fx.zone === 'contested' ? 0 : 0.75) : off ? 1 : 0
+    fx.calm = THREE.MathUtils.damp(fx.calm, auraTarget, 1.2, realDt)
+    fx.rise = THREE.MathUtils.damp(fx.rise, off && !net.online ? 1 : 0, 2, realDt)
     const pulse = off ? 1 : 0.8 + Math.sin(t * 3) * 0.2 + tw.progress * 0.8
-    fx.color.copy(RED).lerp(CALM, fx.calm)
+    if (net.online) fx.color.lerp(ZONE_COLORS[fx.zone], 1 - Math.exp(-6 * realDt))
+    else fx.color.copy(RED).lerp(CALM, fx.calm)
     glow.color.copy(fx.color).multiplyScalar(2.6 * pulse)
     groundGlow.color.copy(fx.color).multiplyScalar(2)
     glyphMat.color.copy(fx.color).multiplyScalar(1.7)
@@ -215,7 +254,7 @@ export function DataTower() {
     }
 
     // Corruption motes drifting up around the base while active.
-    if (!off && dt > 0) {
+    if (!off && !net.online && dt > 0) {
       fx.moteT += dt
       while (fx.moteT > 0.06) {
         fx.moteT -= 0.06

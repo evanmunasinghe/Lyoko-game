@@ -3,6 +3,7 @@ import { Ground } from './Ground'
 import { Forest } from './Forest'
 import { DataBlocks } from './DataBlocks'
 import { DataTower } from './DataTower'
+import { ArenaWall } from './ArenaWall'
 import { DataParticles } from './DataParticles'
 import { Sky } from './Sky'
 import { Effects } from './Effects'
@@ -32,6 +33,7 @@ export function World() {
       <Forest />
       <DataBlocks />
       <DataTower />
+      <ArenaWall />
       <DataParticles />
       <Effects />
     </>

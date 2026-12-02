@@ -24,6 +24,7 @@ export function useThirdPersonCamera(body: RefObject<RapierRigidBody | null>, lo
     if (!b) return
     const p = b.translation()
     const { yaw, pitch } = look.current
+    runtime.cameraYaw = yaw
 
     // Smooth the follow point so physics jitter never reaches the camera.
     const goal = new THREE.Vector3(p.x, p.y + CAMERA.height, p.z)

@@ -1,13 +1,14 @@
-import { useMemo, useRef, type ComponentType, type RefObject } from 'react'
+import { useEffect, useMemo, useRef, type ComponentType, type RefObject } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { KaitoModel } from '../characters/KaitoModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useGameStore } from '../store/gameStore'
 import { CLONE, COMBO, PLAYER } from './config'
-import { ATTACKER, gameDt, runtime, type EnemyState } from './runtime'
+import { ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
 import { burst, FX_COLORS } from './fx'
+import { net } from '../net/net'
 
 const FEET = PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius
 
@@ -25,14 +26,16 @@ interface CloneState {
   spawnT: number
 }
 
-function nearestEnemy(from: THREE.Vector3, maxDist: number): EnemyState | null {
-  let best: EnemyState | null = null
+/** Nearest live drone, or (online) other player, within maxDist. */
+function nearestTarget(from: THREE.Vector3, maxDist: number): { pos: THREE.Vector3 } | null {
+  let best: { pos: THREE.Vector3 } | null = null
   let bestD = maxDist
-  for (const e of runtime.enemies) {
-    if (!e.alive) continue
-    const d = Math.hypot(e.pos.x - from.x, e.pos.z - from.z)
-    if (d < bestD) { bestD = d; best = e }
+  const consider = (pos: THREE.Vector3) => {
+    const d = Math.hypot(pos.x - from.x, pos.z - from.z)
+    if (d < bestD) { bestD = d; best = { pos } }
   }
+  for (const e of runtime.enemies) if (e.alive) consider(e.pos)
+  for (const r of net.remotes.values()) if (!r.dead) consider(r.pos)
   return best
 }
 
@@ -54,6 +57,11 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
     })),
     [],
   )
+  // Networking reads the clones from runtime to show them to other players.
+  useEffect(() => {
+    runtime.clones = clones
+    return () => { runtime.clones = [] }
+  }, [clones])
   const desired = useMemo(() => new THREE.Vector3(), [])
   const step = useMemo(() => new THREE.Vector3(), [])
 
@@ -85,7 +93,7 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
       c.attackCD = Math.max(0, c.attackCD - dt)
 
       // Pick a target near the clone or near the player.
-      const target = nearestEnemy(c.pos, CLONE.aggro) ?? nearestEnemy(p.pos, CLONE.aggro)
+      const target = nearestTarget(c.pos, CLONE.aggro) ?? nearestTarget(p.pos, CLONE.aggro)
       if (target) {
         const dx = target.pos.x - c.pos.x
         const dz = target.pos.z - c.pos.z

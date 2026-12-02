@@ -4,8 +4,9 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGameStore } from '../store/gameStore'
 import { ENEMY, SPAWN, TOWER, VESPER } from './config'
-import { gameDt, runtime, type EnemyState } from './runtime'
+import { gameDt, runtime, screenAngle, type EnemyState } from './runtime'
 import { burst, emit, FX_COLORS } from './fx'
+import * as sfx from '../audio/sfx'
 import { seeded } from '../world/random'
 import { hdr, radialTexture } from '../world/glow'
 
@@ -138,6 +139,8 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
         pl.knock.copy(e.dashDir).multiplyScalar(ENEMY.playerKnock)
         runtime.shake = Math.max(runtime.shake, 0.5)
         useGameStore.getState().damage(ENEMY.damage)
+        sfx.hurt()
+        useGameStore.getState().markHurt(screenAngle(Math.atan2(-e.dashDir.x, -e.dashDir.z)))
       }
       if (e.modeT <= 0) { e.mode = 'recover'; e.modeT = ENEMY.recover }
       break

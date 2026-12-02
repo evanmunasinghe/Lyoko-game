@@ -3,7 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { lockPointer, unlockPointer } from '../input/pointerLock'
 import { ControlsList } from './ControlsList'
 import { CHARACTERS, PVP, type CharacterId } from '../game/config'
-import { connect } from '../net/net'
+import { connect, net } from '../net/net'
+import { clock, useSecondTick } from './HUD'
 
 function CharacterSelect() {
   const character = useGameStore((s) => s.character)
@@ -22,6 +23,12 @@ function CharacterSelect() {
       })}
     </div>
   )
+}
+
+function MuteToggle() {
+  const muted = useGameStore((s) => s.muted)
+  const toggle = useGameStore((s) => s.toggleMute)
+  return <button className="btn btn--ghost" onClick={toggle}>Sound: {muted ? 'Off' : 'On'} <small>(M)</small></button>
 }
 
 function QualityToggle() {
@@ -81,6 +88,7 @@ export function MainMenu() {
         <button className="btn" onClick={start} autoFocus>Enter the Grid (solo)</button>
         <OnlineJoin />
         <QualityToggle />
+        <MuteToggle />
         <h2>Controls</h2>
         <ControlsList />
       </div>
@@ -103,9 +111,34 @@ export function PauseMenu() {
         <button className="btn" onClick={resume} autoFocus>Resume</button>
         {!online && <button className="btn btn--ghost" onClick={restartRun}>Restart sector</button>}
         <QualityToggle />
+        <MuteToggle />
         <button className="btn btn--ghost" onClick={() => setPhase('menu')}>Main menu</button>
         <h2>Controls</h2>
         <ControlsList />
+      </div>
+    </div>
+  )
+}
+
+/** Online match over: winner and final table until the server starts the next match (pointer stays locked). */
+export function MatchEndOverlay() {
+  const match = useGameStore((s) => s.match)
+  const now = useSecondTick()
+  if (!match) return null
+  const won = match.standings[0]?.id === net.id
+  return (
+    <div className={`overlay ${won ? '' : 'overlay--danger'}`}>
+      <div className="panel menu">
+        <h1 className={won ? '' : 'menu__danger'}>{won ? 'VICTORY' : 'MATCH OVER'}</h1>
+        <p className="menu__tag">{match.winner ? `${match.winner} wins` : 'No winner'}{match.nextAt ? ` · next match in ${clock(match.nextAt - now)}` : ''}</p>
+        <table className="scoreboard">
+          <thead><tr><th>Player</th><th>PTS</th><th>K</th><th>D</th></tr></thead>
+          <tbody>
+            {match.standings.map((p) => (
+              <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td>{p.name}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   )

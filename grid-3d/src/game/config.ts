@@ -28,6 +28,7 @@ export const PVP = {
   katanaDamage: 14, // per combo point: 14 / 14 / 28
   dartDamage: 6,
   respawn: 3, // seconds
+  scoreLimit: 15, // must match the relay's SCORE_LIMIT (worker/index.js)
   spawns: [
     { x: 0, y: 2, z: 10 }, { x: 20, y: 2, z: 0 }, { x: -20, y: 2, z: 0 },
     { x: 15, y: 2, z: -35 }, { x: -15, y: 2, z: -35 }, { x: 0, y: 2, z: -60 },
@@ -44,9 +45,13 @@ export const TOWER = {
   doorHeight: 3.4,
   plateRadius: 1.5, // stand within this of the center to deactivate
   holdTime: 2.5, // seconds holding E
+  scoreEvery: 5, // online: seconds of holding the chamber alone per point
 } as const
 
-export const WORLD_SIZE = 200 // half-extent of the ground
+/** Circular boundary wall around the whole forest (forest ring is centered on the same point, max radius 144). */
+export const ARENA = { center: [0, -40] as [number, number], radius: 150, wallHeight: 14 } as const
+
+export const WORLD_SIZE = 165 // half-extent of the ground, centered on ARENA.center: 15 m past the wall
 
 export interface AttackDef {
   duration: number // seconds for the whole move (wind-up → cut → recovery)

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { CHARACTERS, type CharacterId } from '../game/config'
+import * as sfx from '../audio/sfx'
 
 // Only low-frequency UI state lives here. Per-frame data (positions,
 // velocities, timers) lives in game/runtime.ts; the player loop pushes a
@@ -31,6 +32,17 @@ interface Mission {
 export interface TowerPrompt {
   visible: boolean
   progress: number // 0..1
+  label?: string // online capture-zone text; default is the solo "hold E" prompt
+}
+
+/** Online match, with server times converted to local Date.now() ms. */
+export interface MatchState {
+  id: number
+  endsAt: number
+  over: boolean
+  winner: string | null
+  nextAt?: number // when the next match starts (only once over)
+  standings: RosterEntry[] // final table, once over
 }
 
 /** One player in the online room (from the server). */
@@ -40,6 +52,7 @@ export interface RosterEntry {
   character: CharacterId
   kills: number
   deaths: number
+  points: number
 }
 
 interface GameState extends HudSync {
@@ -69,11 +82,24 @@ interface GameState extends HudSync {
   online: boolean
   setOnline: (online: boolean) => void
   roster: RosterEntry[]
+  match: MatchState | null
+  setMatch: (match: MatchState | null) => void
   setRoster: (roster: RosterEntry[]) => void
   feed: { id: number; text: string }[] // recent kills, newest last
   pushFeed: (text: string) => void
   killedBy: string
   setKilledBy: (name: string) => void
+  muted: boolean
+  toggleMute: () => void
+  // Combat feedback (timestamps replay the CSS animations via `key`)
+  hitMarkAt: number
+  killMarkAt: number
+  killName: string // who we just eliminated ('' for a drone)
+  hurtAt: number
+  hurtAngle: number // screen direction the last hit came from, degrees clockwise from up
+  markHit: () => void
+  markKill: (name: string) => void
+  markHurt: (screenAngle: number) => void
 }
 
 const firstMission = (): Mission => ({
@@ -112,12 +138,13 @@ export const useGameStore = create<GameState>()((set, get) => ({
   setObjective: (objective) => set((s) => (s.mission.objective === objective ? s : { mission: { ...s.mission, objective } })),
   setTowerPrompt: (p) => {
     const cur = get().towerPrompt
-    if (cur.visible !== p.visible || cur.progress !== p.progress) set({ towerPrompt: p })
+    if (cur.visible !== p.visible || cur.progress !== p.progress || cur.label !== p.label) set({ towerPrompt: p })
   },
   damage: (amount) =>
     set((s) => {
       if (s.phase !== 'playing') return s
       const health = Math.max(0, s.health - amount)
+      if (health === 0) sfx.death()
       return { health, hitAt: performance.now(), phase: health === 0 ? 'gameover' : s.phase }
     }),
   addKill: () => set((s) => ({ kills: s.kills + 1 })),
@@ -128,11 +155,23 @@ export const useGameStore = create<GameState>()((set, get) => ({
   },
   restart: () => set((s) => ({ ...freshRun(s.character), runId: s.runId + 1, phase: 'playing' })),
   online: false,
-  setOnline: (online) => set(online ? { online } : { online, roster: [], feed: [] }),
+  setOnline: (online) => set(online ? { online } : { online, roster: [], feed: [], match: null }),
+  match: null,
+  setMatch: (match) => set({ match }),
   roster: [],
   setRoster: (roster) => set({ roster }),
   feed: [],
   pushFeed: (text) => set((s) => ({ feed: [...s.feed.slice(-3), { id: performance.now(), text }] })),
   killedBy: '',
   setKilledBy: (killedBy) => set({ killedBy }),
+  muted: sfx.isMuted(),
+  toggleMute: () => set((s) => { sfx.setMuted(!s.muted); return { muted: !s.muted } }),
+  hitMarkAt: 0,
+  killMarkAt: 0,
+  killName: '',
+  hurtAt: 0,
+  hurtAngle: 0,
+  markHit: () => set({ hitMarkAt: performance.now() }),
+  markKill: (killName) => set({ killMarkAt: performance.now(), killName }),
+  markHurt: (hurtAngle) => set({ hurtAt: performance.now(), hurtAngle }),
 }))

@@ -1,9 +1,18 @@
 // Relay for online PvP on Cloudflare: one password-protected room (a Durable Object), max 10 players.
-// Clients are trusted (friends only): the relay just forwards messages and keeps the scoreboard.
-// Uses WebSocket hibernation, so each player's record lives on their socket (serializeAttachment).
+// Clients are trusted (friends only): the relay forwards messages, keeps the scoreboard and runs matches.
+// Uses WebSocket hibernation, so each player's record lives on their socket (serializeAttachment)
+// and the match lives in Durable Object storage, driven by a single alarm.
 import { DurableObject } from 'cloudflare:workers'
 
 const MAX_PLAYERS = 10
+const SCORE_COOLDOWN = 4000 // ms: tower points come every 5s; reject anything faster
+
+// Match rules (env vars override, so tests can run in seconds).
+const rules = (env) => ({
+  matchMs: Number(env.MATCH_SECONDS || 300) * 1000,
+  resetMs: Number(env.RESET_SECONDS || 10) * 1000,
+  scoreLimit: Number(env.SCORE_LIMIT || 15),
+})
 
 export default {
   fetch(req, env) {
@@ -35,7 +44,51 @@ export class Room extends DurableObject {
     this.toAll(JSON.stringify({ t: 'roster', players: this.players().map(([, p]) => p) }))
   }
 
-  webSocketMessage(ws, raw) {
+  standings() {
+    return this.players().map(([, p]) => p).sort((a, b) => b.points - a.points || b.kills - a.kills || a.deaths - b.deaths)
+  }
+
+  // ---- Matches: first to the score limit, or the leader when time runs out.
+
+  async startMatch() {
+    const prev = await this.ctx.storage.get('match')
+    const match = { id: (prev?.id ?? 0) + 1, endsAt: Date.now() + rules(this.env).matchMs, over: false, winner: null }
+    for (const [w, p] of this.players()) { Object.assign(p, { kills: 0, deaths: 0, points: 0 }); w.serializeAttachment(p) }
+    await this.ctx.storage.put('match', match)
+    await this.ctx.storage.setAlarm(match.endsAt)
+    return match
+  }
+
+  async endMatch(match) {
+    const standings = this.standings()
+    match.over = true
+    match.winner = standings[0]?.name ?? null
+    match.nextAt = Date.now() + rules(this.env).resetMs
+    await this.ctx.storage.put('match', match)
+    await this.ctx.storage.setAlarm(match.nextAt)
+    this.toAll(JSON.stringify({ t: 'matchEnd', match, standings, now: Date.now() }))
+  }
+
+  async alarm() {
+    const match = await this.ctx.storage.get('match')
+    if (!match) return
+    if (this.players().length === 0) return this.ctx.storage.delete('match') // empty room: idle until someone joins
+    if (!match.over) return this.endMatch(match) // time's up
+    const next = await this.startMatch()
+    this.toAll(JSON.stringify({ t: 'matchStart', match: next, now: Date.now() }))
+    this.sendRoster()
+  }
+
+  async addPoint(ws, p) {
+    p.points++
+    ws.serializeAttachment(p)
+    const match = await this.ctx.storage.get('match')
+    if (match && !match.over && p.points >= rules(this.env).scoreLimit) await this.endMatch(match)
+  }
+
+  // ---- Messages
+
+  async webSocketMessage(ws, raw) {
     if (typeof raw !== 'string' || raw.length > 4096) return
     let m
     try { m = JSON.parse(raw) } catch { return }
@@ -53,9 +106,13 @@ export class Room extends DurableObject {
         character: m.character === 'vesper' ? 'vesper' : 'kaito',
         kills: 0,
         deaths: 0,
+        points: 0,
+        lastScore: 0,
       }
       ws.serializeAttachment(p)
-      ws.send(JSON.stringify({ t: 'welcome', id: p.id }))
+      let match = await this.ctx.storage.get('match')
+      if (!match || (!match.over && match.endsAt < Date.now())) match = await this.startMatch()
+      ws.send(JSON.stringify({ t: 'welcome', id: p.id, match, now: Date.now() }))
       return this.sendRoster()
     }
 
@@ -64,11 +121,25 @@ export class Room extends DurableObject {
       for (const [w, p] of this.players()) if (p.id === m.to) w.send(JSON.stringify(m))
       return
     }
+
+    const match = await this.ctx.storage.get('match')
+    const live = match && !match.over
     if (m.t === 'died') {
       me.deaths++
       ws.serializeAttachment(me)
-      for (const [w, p] of this.players()) if (p.id === m.by) { p.kills++; w.serializeAttachment(p) }
       this.toAll(JSON.stringify(m))
+      for (const [w, p] of this.players()) {
+        if (p.id !== m.by || p.id === me.id) continue
+        p.kills++
+        if (live) await this.addPoint(w, p)
+        else w.serializeAttachment(p)
+      }
+      return this.sendRoster()
+    }
+    if (m.t === 'score') { // holding the tower
+      if (!live || Date.now() - me.lastScore < SCORE_COOLDOWN) return
+      me.lastScore = Date.now()
+      await this.addPoint(ws, me)
       return this.sendRoster()
     }
     this.toAll(JSON.stringify(m), ws)

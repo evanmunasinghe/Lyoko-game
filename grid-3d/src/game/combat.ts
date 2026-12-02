@@ -4,6 +4,8 @@ import { ENEMY, PVP, type AttackDef } from './config'
 import { net, sendHit } from '../net/net'
 import { burst, FX_COLORS } from './fx'
 import { useGameStore } from '../store/gameStore'
+import { spawnDamageNumber } from './DamageNumbers'
+import * as sfx from '../audio/sfx'
 
 /**
  * Cone hit test in front of an attacker. Each enemy can be hit once per swing
@@ -56,6 +58,9 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
 
 export function damageEnemy(e: EnemyState, atk: AttackDef, nx: number, nz: number): void {
   e.hp -= atk.damage
+  spawnDamageNumber(e.pos, atk.damage)
+  const store = useGameStore.getState()
+  if (e.hp <= 0) { store.markKill(''); sfx.kill() } else { store.markHit(); sfx.hit(e.pos) }
   e.flash = 0.15
   e.knock.set(nx * atk.knock, 0, nz * atk.knock)
   // Staggered: any charge in progress is cancelled.

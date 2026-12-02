@@ -9,12 +9,13 @@ import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, COMBO, PLAYER, PVP, SPAWN, VESPER, type CharacterId } from './config'
+import { ABILITY, ARENA, COMBO, PLAYER, PVP, SPAWN, VESPER, type CharacterId } from './config'
 import { net, send, sendState } from '../net/net'
 import { fireDart, resetDarts } from './Darts'
 import { ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
 import { emit, FX_COLORS } from './fx'
+import * as sfx from '../audio/sfx'
 
 const K = ABILITY.katana
 const D = ABILITY.dodge
@@ -158,6 +159,8 @@ export function Player({ character }: PlayerProps) {
     runtime.tower.progress = 0
     runtime.player.shield = false
     resetDarts()
+    sfx.respawn()
+    return () => sfx.shield(false)
   }, [])
 
   useFrame((_, realDt) => {
@@ -173,6 +176,7 @@ export function Player({ character }: PlayerProps) {
     runtime.hitStop = Math.max(0, runtime.hitStop - realDt)
     if (dt === 0) {
       b.setLinvel({ x: 0, y: 0, z: 0 }, true) // freeze mid-cut; inputs stay queued for after
+      netTick(realDt)
       return
     }
 
@@ -211,6 +215,8 @@ export function Player({ character }: PlayerProps) {
       if (a.regenDelay <= 0) runtime.energy = Math.min(E.max, runtime.energy + E.regen * dt)
     }
 
+    if (pressed('KeyM')) store.toggleMute()
+
     // --- Triplicate: Q spends energy and spawns two clones (see Clones.tsx).
     if (!vesper && pressed('KeyQ') && a.tripCD === 0 && runtime.triplicateLeft === 0 && runtime.energy >= T.cost) {
       runtime.energy -= T.cost
@@ -228,6 +234,7 @@ export function Player({ character }: PlayerProps) {
       a.regenDelay = E.regenDelay
       a.dodgeT = 0
       a.dodgeCD = D.duration + D.cooldown
+      sfx.dodge()
       a.swingT = Infinity
       a.buffered = false
       runtime.player.invuln = Math.max(runtime.player.invuln, D.invuln)
@@ -263,6 +270,7 @@ export function Player({ character }: PlayerProps) {
       a.swingT = 0
       a.buffered = false
       a.swingId = ++runtime.swingCounter
+      sfx.swing(i)
       // Commit to a direction: steering input, else where the camera looks; then aim-assist onto a nearby enemy.
       const dir = moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z)
       facing.current = aimAssist(pos, dir)
@@ -274,6 +282,7 @@ export function Player({ character }: PlayerProps) {
       const minE = runtime.player.shield ? 0.5 : V.shield.minEnergy
       shielding = k.held.has('Mouse2') && runtime.energy >= minE
       if (shielding) { runtime.energy -= V.shield.drain * dt; a.regenDelay = E.regenDelay }
+      if (shielding !== runtime.player.shield) sfx.shield(shielding)
       runtime.player.shield = shielding
 
       if (k.held.has('Mouse0') && !shielding && a.fireCD === 0 && runtime.energy >= V.dartCost) {
@@ -293,6 +302,7 @@ export function Player({ character }: PlayerProps) {
         const f = facing.current
         tmp.set(t.x + Math.sin(f) * 0.45 - Math.cos(f) * 0.22, t.y + 0.45, t.z + Math.cos(f) * 0.45 + Math.sin(f) * 0.22)
         fireDart(tmp, tmp2)
+        sfx.dart()
         if (net.online) send({ t: 'dart', a: tmp.toArray(), b: tmp2.toArray() })
         anim.current.aim = 1
         anim.current.aimPitch = Math.asin(THREE.MathUtils.clamp(tmp2.sub(tmp).normalize().y, -1, 1))
@@ -342,7 +352,8 @@ export function Player({ character }: PlayerProps) {
       wallRay.origin.x = t.x; wallRay.origin.y = t.y; wallRay.origin.z = t.z
       wallRay.dir.x = dirX; wallRay.dir.y = 0; wallRay.dir.z = dirZ
       const pushing = moving && move.x * dirX + move.z * dirZ > 0.3
-      const wall = pushing && k.held.has('Space') && !shielding &&
+      const nearEdge = Math.hypot(t.x - ARENA.center[0], t.z - ARENA.center[1]) > ARENA.radius - 2 // the arena wall isn't climbable
+      const wall = pushing && k.held.has('Space') && !shielding && !nearEdge &&
         world.castRay(wallRay, PLAYER.capsuleRadius + V.climbReach, true, undefined, undefined, undefined, b) !== null
       if (wall) {
         vy = V.climbSpeed
@@ -357,6 +368,16 @@ export function Player({ character }: PlayerProps) {
       if (a.mantleT > 0) { fx = dirX * V.mantle.forward; fz = dirZ * V.mantle.forward }
     }
     b.setLinvel({ x: fx, y: vy, z: fz }, true)
+
+    // Arena backstop: whatever happens (knockback, dodges, low frame rate), stay inside the wall.
+    const ox = t.x - ARENA.center[0], oz = t.z - ARENA.center[1]
+    const od = Math.hypot(ox, oz)
+    if (od > ARENA.radius) {
+      const nx = ox / od, nz = oz / od
+      b.setTranslation({ x: ARENA.center[0] + nx * ARENA.radius, y: t.y, z: ARENA.center[1] + nz * ARENA.radius }, true)
+      const out = Math.max(0, fx * nx + fz * nz)
+      b.setLinvel({ x: fx - nx * out, y: vy, z: fz - nz * out }, true)
+    }
 
     if (t.y < -30) { // fell off the world
       b.setTranslation(spawn, true)
@@ -393,9 +414,7 @@ export function Player({ character }: PlayerProps) {
     runtime.player.facing = facing.current
     runtime.player.interact = k.held.has('KeyE')
 
-    // Online: broadcast our state at 20Hz.
-    a.netTimer += realDt
-    if (net.online && a.netTimer >= 0.05) { a.netTimer = 0; sendState(pos, facing.current, anim.current, store.health) }
+    netTick(realDt)
 
     // Throttled HUD sync (~10Hz), store ignores unchanged snapshots.
     a.hudTimer += dt
@@ -403,6 +422,16 @@ export function Player({ character }: PlayerProps) {
 
     k.pressed.clear()
   })
+
+  /** Online: broadcast our state at a steady 20Hz (fixed-step accumulator, not frame-rate dependent). */
+  function netTick(realDt: number) {
+    const a = timers.current
+    if (!net.online) return
+    a.netTimer = Math.min(a.netTimer + realDt, 0.1)
+    if (a.netTimer < 0.05) return
+    a.netTimer -= 0.05
+    sendState(runtime.player.pos, facing.current, anim.current, useGameStore.getState().health)
+  }
 
   useThirdPersonCamera(body, look)
 

@@ -11,9 +11,10 @@ import { Enemies } from './game/Enemies'
 import { Darts } from './game/Darts'
 import { Particles } from './world/Particles'
 import { RemotePlayers } from './game/RemotePlayers'
+import { DamageNumbers } from './game/DamageNumbers'
 import { disconnect } from './net/net'
 import { HUD } from './ui/HUD'
-import { GameOverMenu, MainMenu, PauseMenu, RespawnOverlay } from './ui/Menus'
+import { GameOverMenu, MainMenu, MatchEndOverlay, PauseMenu, RespawnOverlay } from './ui/Menus'
 
 // Dev-only: append ?shot to the URL to hide menus/HUD for clean screenshots.
 const SCREENSHOT_MODE = import.meta.env.DEV && new URLSearchParams(location.search).has('shot')
@@ -24,6 +25,7 @@ export default function App() {
   const quality = useGameStore((s) => s.quality)
   const character = useGameStore((s) => s.character)
   const online = useGameStore((s) => s.online)
+  const matchOver = useGameStore((s) => s.match?.over ?? false)
   usePointerLockPause()
   // Leaving to the main menu leaves the online room.
   useEffect(() => { if (phase === 'menu') disconnect() }, [phase])
@@ -51,6 +53,7 @@ export default function App() {
             {character === 'kaito' ? <Clones key={`c${runId}`} /> : <Darts />}
             {online ? <RemotePlayers /> : <Enemies key={`e${runId}`} />}
             <Particles />
+            <DamageNumbers />
           </Physics>
         </Suspense>
       </Canvas>
@@ -58,7 +61,7 @@ export default function App() {
       {!SCREENSHOT_MODE && phase !== 'menu' && <HUD />}
       {!SCREENSHOT_MODE && phase === 'menu' && <MainMenu />}
       {!SCREENSHOT_MODE && phase === 'paused' && <PauseMenu />}
-      {!SCREENSHOT_MODE && phase === 'gameover' && (online ? <RespawnOverlay /> : <GameOverMenu />)}
+      {!SCREENSHOT_MODE && phase === 'gameover' && (online ? (matchOver ? <MatchEndOverlay /> : <RespawnOverlay />) : <GameOverMenu />)}
     </div>
   )
 }

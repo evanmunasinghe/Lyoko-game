@@ -1,7 +1,9 @@
 import { useTexture } from '@react-three/drei'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
-import { WORLD_SIZE } from '../game/config'
+import { ARENA, WORLD_SIZE } from '../game/config'
+
+const [CX, CZ] = ARENA.center
 
 const TILE = 6 // metres covered by one texture repeat
 
@@ -22,10 +24,10 @@ export function Ground() {
   return (
     <>
       <RigidBody type="fixed" colliders={false}>
-        <CuboidCollider args={[WORLD_SIZE, 0.5, WORLD_SIZE]} position={[0, -0.5, 0]} />
+        <CuboidCollider args={[WORLD_SIZE, 0.5, WORLD_SIZE]} position={[CX, -0.5, CZ]} />
       </RigidBody>
 
-      <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CX, 0, CZ]}>
         <planeGeometry args={[WORLD_SIZE * 2, WORLD_SIZE * 2]} />
         {/* arm = AO (R), roughness (G), metalness (B) packed in one image. */}
         <meshStandardMaterial map={map} normalMap={normalMap} aoMap={arm} roughnessMap={arm} metalnessMap={arm} />
