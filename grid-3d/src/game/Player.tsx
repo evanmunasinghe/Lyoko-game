@@ -9,13 +9,14 @@ import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, ARENA, COMBO, PLAYER, PVP, SPAWN, VESPER, type CharacterId } from './config'
+import { ABILITY, ARENA, COMBO, MAP, PLAYER, PVP, SPAWN, VESPER, type CharacterId } from './config'
 import { net, send, sendState } from '../net/net'
 import { fireDart, resetDarts } from './Darts'
 import { ATTACKER, gameDt, runtime } from './runtime'
 import { strike } from './combat'
 import { emit, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
+import { useCastShadow } from '../world/shadows'
 
 const K = ABILITY.katana
 const D = ABILITY.dodge
@@ -44,6 +45,7 @@ interface AbilityTimers {
   regenDelay: number
   hudTimer: number
   netTimer: number
+  splashT: number
   // Vesper
   fireCD: number
   aimHold: number // keep facing the aim direction this long after a shot
@@ -125,12 +127,13 @@ export function Player({ character }: PlayerProps) {
   const camera = useThree((st) => st.camera)
   const body = useRef<RapierRigidBody>(null)
   const visual = useRef<THREE.Group>(null)
+  useCastShadow(visual)
   const anim = useRef<AnimState>(newAnimState())
   const facing = useRef(Math.PI) // start facing the tower (-Z)
   const timers = useRef<AbilityTimers>({
     katanaCD: 0, swingT: Infinity, swingId: 0, combo: 0, buffered: false,
     dodgeT: Infinity, dodgeCD: 0, dodgeDir: new THREE.Vector3(),
-    sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0, netTimer: 0,
+    sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0, netTimer: 0, splashT: 0,
     fireCD: 0, aimHold: 0, airJumps: 1, flipT: Infinity, climbing: false, mantleT: 0,
   })
   // Online: spread players over a few spawn points.
@@ -314,7 +317,8 @@ export function Player({ character }: PlayerProps) {
     const grounded = world.castRay(groundRay, PLAYER.groundRay, true, undefined, undefined, undefined, b) !== null
 
     // Attacks commit you: barely any steering, plus a step-in lunge during the cut.
-    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1)
+    const wading = Math.hypot(t.x - MAP.pond.x, t.z - MAP.pond.z) < MAP.pond.r && t.y < 1.5
+    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1)
     let pushX = 0, pushZ = 0
     if (attacking) {
       const cur = COMBO[a.combo]
@@ -391,6 +395,18 @@ export function Player({ character }: PlayerProps) {
     if (visual.current) visual.current.rotation.y = facing.current
 
     const hSpeed = Math.hypot(vx, vz)
+
+    // Wading through the pond: splashes at your feet and a splash sound per stride.
+    a.splashT -= dt
+    if (wading && grounded && hSpeed > 1 && a.splashT <= 0) {
+      a.splashT = 0.32
+      sfx.splash()
+      for (let i = 0; i < 8; i++) {
+        tmp.set(t.x + (Math.random() - 0.5) * 0.6, 0.1, t.z + (Math.random() - 0.5) * 0.6)
+        tmp2.set((Math.random() - 0.5) * 2, 2 + Math.random() * 2, (Math.random() - 0.5) * 2)
+        emit(tmp, tmp2, 0.5, FX_COLORS.water, 0.06, 1)
+      }
+    }
     anim.current.state = a.climbing ? 'climb' : !grounded ? 'jump' : hSpeed > 0.5 ? 'run' : 'idle'
     anim.current.speed = Math.min(hSpeed, PLAYER.speed * 1.3)
     anim.current.attack = attacking ? Math.min(1, a.swingT / COMBO[a.combo].duration) : -1
@@ -432,6 +448,20 @@ export function Player({ character }: PlayerProps) {
     a.netTimer -= 0.05
     sendState(runtime.player.pos, facing.current, anim.current, useGameStore.getState().health)
   }
+
+  // Dev only: window.__dev.tp(x, z, yaw, pitch) jumps the player/camera somewhere (used for screenshots).
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as { __dev: object }).__dev = {
+      store: useGameStore,
+      tp(x: number, z: number, yaw = 0, pitch = 0.35) {
+        body.current?.setTranslation({ x, y: 0.9, z }, true)
+        runtime.player.pos.set(x, 0.9, z)
+        look.current.yaw = yaw
+        look.current.pitch = pitch
+      },
+    }
+  }, [look])
 
   useThirdPersonCamera(body, look)
 

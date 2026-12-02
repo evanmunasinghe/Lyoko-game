@@ -38,7 +38,7 @@ const fragmentShader = /* glsl */ `
   float gridLine(vec2 p) {
     vec2 g = abs(fract(p) - 0.5);
     vec2 w = max(fwidth(p) * 1.2, vec2(0.01));
-    vec2 l = smoothstep(0.5 - w, 0.5, g);
+    vec2 l = smoothstep(vec2(0.5) - w, vec2(0.5), g);
     return max(l.x, l.y);
   }
 

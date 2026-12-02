@@ -54,7 +54,7 @@ function OnlineJoin() {
   const join = async (e: FormEvent) => {
     e.preventDefault()
     save('grid.name', name)
-    setStatus('Connecting… (the server may take ~30s to wake up)')
+    setStatus('Connecting…')
     try {
       await connect(name.trim() || 'Player', character, password)
       setStatus('')

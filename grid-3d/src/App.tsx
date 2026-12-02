@@ -22,7 +22,6 @@ const SCREENSHOT_MODE = import.meta.env.DEV && new URLSearchParams(location.sear
 export default function App() {
   const phase = useGameStore((s) => s.phase)
   const runId = useGameStore((s) => s.runId)
-  const quality = useGameStore((s) => s.quality)
   const character = useGameStore((s) => s.character)
   const online = useGameStore((s) => s.online)
   const matchOver = useGameStore((s) => s.match?.over ?? false)
@@ -38,7 +37,10 @@ export default function App() {
   return (
     <div className="app">
       <Canvas
-        dpr={quality === 'high' ? [1, 1.5] : 1}
+        shadows // which lights cast is decided per light (MoonLight: High graphics only)
+        // Pixel ratio 1 on both: Retina-scale rendering costs ~2.4x the frame time with grass, shadows and AO,
+        // and the composer's 4x MSAA keeps High's edges clean.
+        dpr={1}
         camera={{ fov: CAMERA.fov, near: 0.1, far: 400, position: [0, 4, 16] }}
         // Antialiasing is done by the effect composer's multisampling instead.
         gl={{ antialias: false, powerPreference: 'high-performance', toneMappingExposure: 1.1 }}

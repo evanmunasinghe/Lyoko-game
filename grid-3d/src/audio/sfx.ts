@@ -137,6 +137,11 @@ export function respawn(): void {
   tone(o, 'sine', 220, 880, 0.5, 0.18)
 }
 
+export function splash(): void {
+  const o = out(); if (!o) return
+  hiss(o, 'bandpass', 1400, 500, 0.22, 0.22, 0.8)
+}
+
 export function score(): void {
   const o = out(); if (!o) return
   tone(o, 'triangle', 990, 1000, 0.12, 0.15)

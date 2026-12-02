@@ -3,7 +3,9 @@ import { useGLTF } from '@react-three/drei'
 import { BallCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
 import { seeded } from './random'
 import { Scatter, type Placement } from './Scatter'
-import { TOWER } from '../game/config'
+import { MAP, TOWER } from '../game/config'
+import { radialTexture } from './glow'
+import * as THREE from 'three'
 import { useGameStore } from '../store/gameStore'
 
 // CC0 models from Poly Haven, decimated + compressed (meshopt, webp) to ~4 MB total.
@@ -11,8 +13,10 @@ const M = (name: string) => `/models/${name}.glb`
 const MODELS = ['fir', 'boulder_01', 'boulder_02', 'tree_stump_01', 'dead_tree_trunk', 'shrub_02', 'shrub_03', 'fern_02']
 MODELS.forEach((n) => useGLTF.preload(M(n)))
 
-/** Random spots in a ring around the arena, keeping the spawn, the path to the tower and the tower clear. */
-function scatter(seed: number, count: number, scale: [number, number], rMin = 14, rMax = 144): Placement[] {
+const near = (x: number, z: number, c: { x: number; z: number }, r: number) => Math.hypot(x - c.x, z - c.z) < r
+
+/** Random spots in a ring around the arena, keeping the spawn, the tower path, the tower, the pond and the bamboo grove clear. */
+export function scatter(seed: number, count: number, scale: [number, number], rMin = 14, rMax = 144): Placement[] {
   const rand = seeded(seed)
   const [tx, , tz] = TOWER.position
   const out: Placement[] = []
@@ -24,10 +28,29 @@ function scatter(seed: number, count: number, scale: [number, number], rMin = 14
     const inPath = Math.abs(x) < 7 && z < 12 && z > tz
     const nearTower = Math.hypot(x - tx, z - tz) < 22
     const nearSpawn = Math.hypot(x, z - 10) < 10
-    if (inPath || nearTower || nearSpawn) continue
+    const inWater = near(x, z, MAP.pond, MAP.pond.r + 3)
+    const inGrove = near(x, z, MAP.grove, MAP.grove.r + 2)
+    if (inPath || nearTower || nearSpawn || inWater || inGrove) continue
     out.push({ x, z, scale: scale[0] + rand() * (scale[1] - scale[0]), rot: rand() * Math.PI * 2 })
   }
   return out
+}
+
+/**
+ * Firs are too heavy to render into the shadow map (~95k triangles each),
+ * so each gets a soft dark disc under its canopy instead: one instanced draw.
+ */
+function CanopyShadows({ items }: { items: Placement[] }) {
+  const mesh = useMemo(() => {
+    const mat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(0,0,0,0.5)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false })
+    const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, items.length)
+    const mtx = new THREE.Matrix4()
+    items.forEach((t, i) => m.setMatrixAt(i, mtx.makeScale(6 * t.scale, 1, 6 * t.scale).setPosition(t.x, 0.02, t.z)))
+    m.computeBoundingSphere()
+    m.renderOrder = -1
+    return m
+  }, [items])
+  return <primitive object={mesh} />
 }
 
 /** Night forest: fir trees, boulders, stumps and undergrowth. */
@@ -53,10 +76,11 @@ export function Forest() {
   return (
     <>
       <Scatter url={M('fir')} items={firs} />
-      <Scatter url={M('boulder_01')} items={set.boulders1} />
-      <Scatter url={M('boulder_02')} items={set.boulders2} />
-      <Scatter url={M('tree_stump_01')} items={set.stumps} />
-      <Scatter url={M('dead_tree_trunk')} items={set.logs} />
+      <CanopyShadows items={firs} />
+      <Scatter url={M('boulder_01')} items={set.boulders1} castShadow />
+      <Scatter url={M('boulder_02')} items={set.boulders2} castShadow />
+      <Scatter url={M('tree_stump_01')} items={set.stumps} castShadow />
+      <Scatter url={M('dead_tree_trunk')} items={set.logs} castShadow />
       <Scatter url={M('shrub_02')} items={set.shrubs2} />
       <Scatter url={M('shrub_03')} items={set.shrubs3} />
       <Scatter url={M('fern_02')} items={set.ferns} />

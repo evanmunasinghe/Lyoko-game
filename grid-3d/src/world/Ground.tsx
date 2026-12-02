@@ -27,7 +27,7 @@ export function Ground() {
         <CuboidCollider args={[WORLD_SIZE, 0.5, WORLD_SIZE]} position={[CX, -0.5, CZ]} />
       </RigidBody>
 
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CX, 0, CZ]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[CX, 0, CZ]} receiveShadow>
         <planeGeometry args={[WORLD_SIZE * 2, WORLD_SIZE * 2]} />
         {/* arm = AO (R), roughness (G), metalness (B) packed in one image. */}
         <meshStandardMaterial map={map} normalMap={normalMap} aoMap={arm} roughnessMap={arm} metalnessMap={arm} />

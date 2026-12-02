@@ -51,6 +51,12 @@ export const TOWER = {
 /** Circular boundary wall around the whole forest (forest ring is centered on the same point, max radius 144). */
 export const ARENA = { center: [0, -40] as [number, number], radius: 150, wallHeight: 14 } as const
 
+/** Natural features (seeded scatter keeps trees out of them). */
+export const MAP = {
+  pond: { x: 38, z: -55, r: 9 },
+  grove: { x: -45, z: -50, r: 20 }, // bamboo
+} as const
+
 export const WORLD_SIZE = 165 // half-extent of the ground, centered on ARENA.center: 15 m past the wall
 
 export interface AttackDef {

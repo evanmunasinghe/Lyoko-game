@@ -1,4 +1,5 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { useCastShadow } from './shadows'
 import { useFrame } from '@react-three/fiber'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
@@ -77,19 +78,21 @@ function Block({ size }: { size: [number, number, number] }) {
 }
 
 export function DataBlocks() {
+  const root = useRef<THREE.Group>(null)
+  useCastShadow(root)
   useFrame(({ clock }) => {
     const p = 0.75 + 0.25 * Math.sin(clock.elapsedTime * 2)
     edgeMat.color.set(PALETTE.cyan).multiplyScalar(2.5 * p)
     trimMat.color.set(PALETTE.cyan).multiplyScalar(3 * p)
   })
   return (
-    <>
+    <group ref={root}>
       {BLOCKS.map((b, i) => (
         <RigidBody key={i} type="fixed" colliders={false} position={b.pos}>
           <CuboidCollider args={[b.size[0] / 2, b.size[1] / 2, b.size[2] / 2]} />
           <Block size={b.size} />
         </RigidBody>
       ))}
-    </>
+    </group>
   )
 }

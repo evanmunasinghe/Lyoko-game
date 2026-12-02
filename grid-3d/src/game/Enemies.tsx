@@ -7,6 +7,7 @@ import { ENEMY, SPAWN, TOWER, VESPER } from './config'
 import { gameDt, runtime, screenAngle, type EnemyState } from './runtime'
 import { burst, emit, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
+import { useCastShadow } from '../world/shadows'
 import { seeded } from '../world/random'
 import { hdr, radialTexture } from '../world/glow'
 
@@ -159,6 +160,8 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
 export function Enemies() {
   const enemies = useMemo(makeEnemies, [])
   const groups = useRef<(THREE.Group | null)[]>([])
+  const root = useRef<THREE.Group>(null)
+  useCastShadow(root)
   const look = useMemo(droneLook, [])
   // Armored body: dark metal plates with a red glow pulsing through.
   const coreMats = useMemo(
@@ -226,7 +229,7 @@ export function Enemies() {
   })
 
   return (
-    <>
+    <group ref={root}>
       {enemies.map((e, i) => (
         <group key={e.id} ref={(el) => { groups.current[i] = el }}>
           {/* children order matters, see useFrame: [body+eye, spikes, ring, shards, halo, ground glow] */}
@@ -245,6 +248,6 @@ export function Enemies() {
           <mesh geometry={look.plane} material={look.groundGlow} rotation-x={-Math.PI / 2} scale={3} />
         </group>
       ))}
-    </>
+    </group>
   )
 }

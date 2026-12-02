@@ -54,6 +54,12 @@ export function connect(name: string, character: CharacterId, password: string):
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(SERVER_URL)
     net.ws = ws
+    // Never hang on "Connecting…": give up after 10s with a readable reason.
+    const timeout = setTimeout(() => {
+      if (net.ws !== ws || net.online) return
+      disconnect()
+      reject(new Error('The server did not answer. Try again in a moment.'))
+    }, 10000)
     ws.onopen = () => ws.send(JSON.stringify({ t: 'join', name, character, password }))
     ws.onclose = (e) => {
       if (net.ws !== ws) return
@@ -69,7 +75,8 @@ export function connect(name: string, character: CharacterId, password: string):
         net.online = true
         runtime.enemies = [] // no drones online
         useGameStore.getState().setOnline(true)
-        useGameStore.getState().setMatch(localMatch(m.match, m.now, []))
+        useGameStore.getState().setMatch(m.match ? localMatch(m.match, m.now, []) : null) // older relays send no match
+        clearTimeout(timeout)
         resolve()
       } else onMessage(m)
     }

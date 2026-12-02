@@ -10,6 +10,7 @@ import { net, remote, sampleRemote } from '../net/net'
 import type { CloneOut } from '../net/interp'
 import { burst, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
+import { useCastShadow } from '../world/shadows'
 import { PLAYER, type CharacterId } from './config'
 
 const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel }
@@ -40,6 +41,7 @@ function RemoteAvatar({ player }: { player: RosterEntry }) {
   const anim = useMemo(() => ({ current: r.anim }), [r])
   const group = useRef<THREE.Group>(null)
   const model = useRef<THREE.Group>(null)
+  useCastShadow(model)
   const hp = useRef<HTMLDivElement>(null)
   const Model = MODELS[player.character]
   const lastSwing = useRef({ attack: -1, combo: -1 })

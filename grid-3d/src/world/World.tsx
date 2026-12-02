@@ -8,6 +8,12 @@ import { DataParticles } from './DataParticles'
 import { Sky } from './Sky'
 import { Effects } from './Effects'
 import { PALETTE } from './glow'
+import { MoonLight } from './MoonLight'
+import { Grass } from './Grass'
+import { GroundCover } from './GroundCover'
+import { Atmosphere } from './Atmosphere'
+import { Pond } from './Pond'
+import { Bamboo } from './Bamboo'
 
 /** Sector: Digital Forest. Lighting, atmosphere and all static scenery. */
 export function World() {
@@ -24,13 +30,18 @@ export function World() {
       </Environment>
 
       <hemisphereLight args={['#6f9ccc', '#1c2416', 0.7]} />
-      {/* Moonlight. */}
-      <directionalLight position={[20, 40, 10]} intensity={1.4} color="#b8d0ff" />
+      {/* Moonlight: casts shadows around the player on High graphics. */}
+      <MoonLight />
       {/* Rim light from behind the player at spawn: outlines the character in blue. */}
       <directionalLight position={[0, 10, -30]} intensity={1.2} color="#2f7dff" />
 
       <Ground />
       <Forest />
+      <Grass />
+      <GroundCover />
+      <Atmosphere />
+      <Pond />
+      <Bamboo />
       <DataBlocks />
       <DataTower />
       <ArenaWall />

@@ -10,6 +10,7 @@ import { useGameStore } from '../store/gameStore'
 import { PALETTE } from './glow'
 import { net, send } from '../net/net'
 import * as sfx from '../audio/sfx'
+import { useCastShadow } from './shadows'
 
 const { radius: R, wall: WALL, height: H, chamberHeight: CH, doorAngle: DA, doorHeight: DH, plateRadius, holdTime } = TOWER
 const RI = R - WALL // inner radius
@@ -149,6 +150,8 @@ export function DataTower() {
   const progressMat = useMemo(() => new THREE.MeshBasicMaterial({ toneMapped: false }), [])
   const progressGeo = useMemo(() => new THREE.RingGeometry(1.72, 1.92, PROGRESS_SEGS, 1, Math.PI / 2, Math.PI * 2), [])
   const ribMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#0b1118', roughness: 0.35, metalness: 0.8 }), [])
+  const root = useRef<THREE.Group>(null)
+  useCastShadow(root)
   const beam = useRef<THREE.MeshBasicMaterial>(null)
   const lightIn = useRef<THREE.PointLight>(null)
   const lightTop = useRef<THREE.PointLight>(null)
@@ -301,7 +304,7 @@ export function DataTower() {
   const radiusAt = (y: number) => (y <= DH ? R : R - ((y - DH) / (H - DH)) * (R - TOP_R))
 
   return (
-    <group position={TOWER.position}>
+    <group ref={root} position={TOWER.position}>
       <RigidBody type="fixed" colliders={false}>
         {walls.map((w, i) => <CuboidCollider key={i} args={w.half} position={w.pos} rotation={[0, w.rot, 0]} />)}
       </RigidBody>

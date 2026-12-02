@@ -11,7 +11,7 @@ export interface Placement {
  * Draws one GLB at many placements: every mesh in the file becomes a single
  * InstancedMesh, so 100 trees cost one draw call per mesh, not 100.
  */
-export function Scatter({ url, items }: { url: string; items: Placement[] }) {
+export function Scatter({ url, items, castShadow = false }: { url: string; items: Placement[]; castShadow?: boolean }) {
   const { scene } = useGLTF(url)
 
   // Each mesh paired with its transform inside the file.
@@ -27,13 +27,13 @@ export function Scatter({ url, items }: { url: string; items: Placement[] }) {
   return (
     <>
       {parts.map((p, i) => (
-        <Part key={i} {...p} items={items} />
+        <Part key={i} {...p} items={items} castShadow={castShadow} />
       ))}
     </>
   )
 }
 
-function Part({ mesh, local, items }: { mesh: THREE.Mesh; local: THREE.Matrix4; items: Placement[] }) {
+function Part({ mesh, local, items, castShadow }: { mesh: THREE.Mesh; local: THREE.Matrix4; items: Placement[]; castShadow: boolean }) {
   const inst = useMemo(() => {
     // Cut-out foliage: a low threshold + alpha-to-coverage (uses the composer's MSAA)
     // keeps distant needles from vanishing as mipmaps average their alpha down.
@@ -59,5 +59,5 @@ function Part({ mesh, local, items }: { mesh: THREE.Mesh; local: THREE.Matrix4; 
     inst.computeBoundingSphere()
   }, [inst, items, local])
 
-  return <primitive object={inst} />
+  return <primitive object={inst} castShadow={castShadow} receiveShadow />
 }
