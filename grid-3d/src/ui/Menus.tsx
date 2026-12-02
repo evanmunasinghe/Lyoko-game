@@ -75,23 +75,45 @@ function OnlineJoin() {
   )
 }
 
+type MenuScreen = 'root' | 'online' | 'settings' | 'controls'
+
+/** Rising embers: pure CSS (see .embers in ui.css). */
+const Embers = () => <div className="embers" aria-hidden>{Array.from({ length: 12 }, (_, i) => <i key={i} />)}</div>
+
 export function MainMenu() {
   const setPhase = useGameStore((s) => s.setPhase)
+  const [screen, setScreen] = useState<MenuScreen>('root')
   const start = () => { setPhase('playing'); lockPointer() }
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setScreen('root') }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [])
+  const back = <button className="title-menu__back" onClick={() => setScreen('root')}>‹ Back</button>
 
   return (
-    <div className="overlay">
-      <div className="panel menu">
-        <h1>GRID<span>SAMURAI</span></h1>
-        <p className="menu__tag">Enter the Digital Forest. Find the corrupted tower and shut it down.</p>
-        <CharacterSelect />
-        <button className="btn" onClick={start} autoFocus>Enter the Grid (solo)</button>
-        <OnlineJoin />
-        <QualityToggle />
-        <MuteToggle />
-        <h2>Controls</h2>
-        <ControlsList />
-      </div>
+    <div className="overlay title-screen">
+      <Embers />
+      <header className="title-screen__brand">
+        <h1 className="title"><span>Curse of the</span>Hungry</h1>
+        <p className="title-screen__tag">Something starves in the Digital Forest. Find the corrupted tower and silence it.</p>
+      </header>
+
+      <nav className="title-menu">
+        {screen === 'root' && (
+          <>
+            <button onClick={start} autoFocus>Play solo</button>
+            <button onClick={() => setScreen('online')}>Play online</button>
+            <button onClick={() => setScreen('settings')}>Settings</button>
+            <button onClick={() => setScreen('controls')}>Controls</button>
+          </>
+        )}
+        {screen === 'online' && <div className="title-menu__sub">{back}<OnlineJoin /></div>}
+        {screen === 'settings' && <div className="title-menu__sub">{back}<h2>Settings</h2><QualityToggle /><MuteToggle /></div>}
+        {screen === 'controls' && <div className="title-menu__sub">{back}<h2>Controls</h2><ControlsList /></div>}
+      </nav>
+
+      <div className="title-screen__chars"><CharacterSelect /></div>
     </div>
   )
 }

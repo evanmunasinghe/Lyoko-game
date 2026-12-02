@@ -137,14 +137,14 @@ export type CharacterId = 'kaito' | 'vesper'
 /** Menu, HUD and controls text per character. Slots: [ability id, key, HUD name]. */
 export const CHARACTERS = {
   kaito: {
-    name: 'Kaito',
+    name: 'Susantha',
     title: 'Digital Samurai',
     blurb: ['3-hit katana combo', 'Dodge with i-frames', 'Triplicate: two fighting clones'],
     slots: [['katana', 'LMB', 'Katana'], ['sprint', 'Shift', 'Supersprint'], ['triplicate', 'Q', 'Triplicate']],
     controls: [['Left click', 'Katana (click again to combo)'], ['Right click', 'Dodge'], ['Shift', 'Supersprint (toggle)'], ['Q', 'Triplicate']],
   },
   vesper: {
-    name: 'Vesper',
+    name: 'Mahinda',
     title: 'Signal Scout',
     blurb: ['Wrist darts: rapid ranged fire', 'Energy shield bounces charges', 'Climbs walls, double jump'],
     slots: [['darts', 'LMB', 'Darts'], ['shield', 'RMB', 'Shield'], ['sprint', 'Shift', 'Supersprint']],
