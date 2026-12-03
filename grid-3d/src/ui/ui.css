@@ -423,6 +423,11 @@ body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; 
   }
 }
 @media (pointer: coarse) and (max-height: 500px) {
+  .hud { zoom: 0.45; } /* phone in landscape: 0.62 still covered too much of the view */
+  .hud__online { top: 130px; } /* zoomed: clears the 54px pause button */
+  .touch__btn { width: 54px; height: 54px; }
+  .touch__btn--main { width: 72px; height: 72px; }
+  .touch__stick { transform: scale(0.85); }
   .overlay { zoom: 0.6; } /* phone in landscape: menus are sized for desktop */
   .menu { max-height: calc(100dvh / 0.6 - 24px); } /* dvh is zoomed too */
 }

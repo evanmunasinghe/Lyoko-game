@@ -11,9 +11,17 @@ export function press(code: string, down: boolean): void {
 
 /** Best effort: Android goes fullscreen + landscape, iOS ignores both. */
 export function goFullscreen(): void {
-  if (!isTouch) return
-  const el = document.documentElement
-  Promise.resolve(el.requestFullscreen?.())
-    .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
+  if (isTouch) enterFullscreen()
+}
+
+function enterFullscreen(): void {
+  Promise.resolve(document.documentElement.requestFullscreen?.())
+    .then(() => { if (isTouch) return (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape') })
     .catch(() => {})
+}
+
+/** Settings / pause menu button. iPhone Safari has no Fullscreen API (fullscreenEnabled is false there). */
+export function toggleFullscreen(): void {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+  else enterFullscreen()
 }
