@@ -46,7 +46,7 @@ export default function App() {
         // Pixel ratio 1 on both: Retina-scale rendering costs ~2.4x the frame time with grass, shadows and AO,
         // and the composer's 4x MSAA keeps High's edges clean.
         dpr={1}
-        camera={{ fov: CAMERA.fov, near: 0.1, far: 400, position: [0, 4, 16] }}
+        camera={{ fov: CAMERA.fov, near: 0.1, far: 700, position: [0, 4, 16] }}
         // Antialiasing is done by the effect composer's multisampling instead.
         gl={{ antialias: false, powerPreference: 'high-performance', toneMappingExposure: 1.1 }}
         onClick={onCanvasClick}

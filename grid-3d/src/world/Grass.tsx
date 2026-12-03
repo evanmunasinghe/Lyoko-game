@@ -6,6 +6,9 @@ import { ARENA, MAP, TOWER } from '../game/config'
 import { runtime } from '../game/runtime'
 import { net } from '../net/net'
 import { useGameStore } from '../store/gameStore'
+import { GROUND, heightTexture } from './terrain'
+
+const HEIGHT_RES = 256
 import { seeded } from './random'
 import { WIND_GLSL, windUniforms } from './wind'
 
@@ -58,6 +61,12 @@ const vertexHead = /* glsl */ `
   uniform vec3 uArena;  // center xz, radius
   uniform vec3 uTower;
   uniform vec3 uPond;
+  uniform sampler2D uHeight; // terrain.ts heightTexture()
+  uniform vec3 uGround;      // ground square: min x, min z, size
+  float groundAt(vec2 p) {
+    vec2 t = (p - uGround.xy) / uGround.z;
+    return texture2D(uHeight, (t * ${HEIGHT_RES - 1}.0 + 0.5) / ${HEIGHT_RES}.0).r;
+  }
   attribute vec2 aOffset;
   attribute vec4 aRand;   // height, yaw, tint, patch threshold
   varying float vH;
@@ -94,13 +103,13 @@ const vertexBody = /* glsl */ `
     vec3 q = uPushers[i];
     vec2 d = root - q.xz;
     float dl = length(d);
-    float f = (1.0 - smoothstep(0.25, 1.2, dl)) * step(q.y, 2.5);
+    float f = (1.0 - smoothstep(0.25, 1.2, dl)) * step(q.y - groundAt(q.xz), 2.5);
     bend += (d / max(dl, 0.001)) * f * 1.4;
   }
   float k = h * h * scale;
   p.xz += bend * k;
   p.y -= dot(bend, bend) * k * 0.25; // bent blades get shorter, not longer
-  vec3 transformed = vec3(root.x, 0.0, root.y) + p;
+  vec3 transformed = vec3(root.x, groundAt(root), root.y) + p;
 `
 
 /** Grass around the player (90k tufts of 3 blades on High, 30k on Low). One draw call. */
@@ -131,6 +140,8 @@ export function Grass() {
       uArena: { value: new THREE.Vector3(ARENA.center[0], ARENA.center[1], ARENA.radius) },
       uTower: { value: new THREE.Vector3(TOWER.position[0], TOWER.position[2], TOWER.radius + 0.3) },
       uPond: { value: new THREE.Vector3(MAP.pond.x, MAP.pond.z, MAP.pond.r) },
+      uHeight: { value: heightTexture(HEIGHT_RES) },
+      uGround: { value: new THREE.Vector3(GROUND.cx - GROUND.size / 2, GROUND.cz - GROUND.size / 2, GROUND.size) },
     }
     const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide })
     mat.onBeforeCompile = (shader) => {

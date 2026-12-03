@@ -3,6 +3,7 @@ import { useGLTF } from '@react-three/drei'
 import { BallCollider, CylinderCollider, RigidBody } from '@react-three/rapier'
 import { seeded } from './random'
 import { Scatter, type Placement } from './Scatter'
+import { heightAt } from './terrain'
 import { MAP, TOWER } from '../game/config'
 import { radialTexture } from './glow'
 import * as THREE from 'three'
@@ -35,7 +36,7 @@ export function scatter(seed: number, count: number, scale: [number, number], rM
     const inGrove = near(x, z, MAP.grove, MAP.grove.r + 2)
     const inStructure = MAP.structures.some((c) => near(x, z, c, c.r))
     if (inPath || nearTower || nearSpawn || inWater || inGrove || inStructure) continue
-    out.push({ x, z, scale: scale[0] + rand() * (scale[1] - scale[0]), rot: rand() * Math.PI * 2 })
+    out.push({ x, y: heightAt(x, z) - 0.3, z, scale: scale[0] + rand() * (scale[1] - scale[0]), rot: rand() * Math.PI * 2 })
   }
   return out
 }
@@ -49,7 +50,7 @@ function CanopyShadows({ items }: { items: Placement[] }) {
     const mat = new THREE.MeshBasicMaterial({ map: radialTexture('rgba(0,0,0,0.5)', 'rgba(0,0,0,0)'), transparent: true, depthWrite: false })
     const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), mat, items.length)
     const mtx = new THREE.Matrix4()
-    items.forEach((t, i) => m.setMatrixAt(i, mtx.makeScale(6 * t.scale, 1, 6 * t.scale).setPosition(t.x, 0.02, t.z)))
+    items.forEach((t, i) => m.setMatrixAt(i, mtx.makeScale(6 * t.scale, 1, 6 * t.scale).setPosition(t.x, t.y + 0.35, t.z)))
     m.computeBoundingSphere()
     m.renderOrder = -1
     return m
@@ -92,10 +93,10 @@ export function Forest() {
       {/* Solid: trunks and rocks. Plants stay walk-through. */}
       <RigidBody type="fixed" colliders={false}>
         {firs.map((t, i) => (
-          <CylinderCollider key={`f${i}`} args={[6, 0.4 * t.scale]} position={[t.x, 6, t.z]} />
+          <CylinderCollider key={`f${i}`} args={[6, 0.4 * t.scale]} position={[t.x, t.y + 6, t.z]} />
         ))}
         {[...set.boulders1, ...set.boulders2].map((b, i) => (
-          <BallCollider key={`b${i}`} args={[0.8 * b.scale]} position={[b.x, 0.3 * b.scale, b.z]} />
+          <BallCollider key={`b${i}`} args={[0.8 * b.scale]} position={[b.x, b.y + 0.3 * b.scale, b.z]} />
         ))}
       </RigidBody>
     </>

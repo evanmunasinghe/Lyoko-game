@@ -108,9 +108,9 @@ export const ARENA = { center: [0, -40] as [number, number], radius: 150, wallHe
 export const MAP = {
   pond: { x: 38, z: -55, r: 9 },
   grove: { x: -45, z: -50, r: 20 }, // bamboo
-  // Clearings for the structures in DataBlocks.tsx: parkour, ruins, two watchtowers, pond bridge ends.
+  // Clearings for the structures in Structures.tsx: parkour, ruins, two watchtowers, pond bridge ends.
   structures: [
-    { x: 45, z: 0, r: 12 }, { x: -40, z: 2, r: 16 }, { x: 60, z: -100, r: 9 }, { x: -60, z: -100, r: 9 },
+    { x: 38, z: 0, r: 9 }, { x: 56, z: 0, r: 11 }, { x: -40, z: 2, r: 16 }, { x: 60, z: -100, r: 9 }, { x: -60, z: -100, r: 9 },
     { x: 21, z: -55, r: 6 }, { x: 55, z: -55, r: 6 },
   ],
 } as const

@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { MAP } from '../game/config'
 import { useGameStore } from '../store/gameStore'
 import { scatter } from './Forest'
+import { heightAt } from './terrain'
 import { seeded } from './random'
 import { addWind } from './wind'
 
@@ -97,7 +98,7 @@ export function Bamboo() {
         const out = new THREE.Vector3(bx - c.x, 0, bz - c.z).normalize()
         const lean = 0.04 + rand() * 0.1
         tilt.setFromAxisAngle(new THREE.Vector3(out.z, 0, -out.x).normalize(), -lean)
-        culmMats.push(new THREE.Matrix4().compose(new THREE.Vector3(bx, 0, bz), tilt, new THREE.Vector3(r, h, r)))
+        culmMats.push(new THREE.Matrix4().compose(new THREE.Vector3(bx, heightAt(bx, bz) - 0.1, bz), tilt, new THREE.Vector3(r, h, r)))
         culmColors.push(new THREE.Color().setHSL(0.2 + rand() * 0.06, 0.35 + rand() * 0.2, 0.28 + rand() * 0.12))
 
         // Leaf clusters along the upper half of the culm.
@@ -105,7 +106,7 @@ export function Bamboo() {
         const clusters = 5 + Math.floor(rand() * 4)
         for (let k = 0; k < clusters; k += leafEvery) {
           const y = h * (0.55 + (k / clusters) * 0.45)
-          const p = new THREE.Vector3(bx, 0, bz).addScaledVector(dir, y)
+          const p = new THREE.Vector3(bx, heightAt(bx, bz) - 0.1, bz).addScaledVector(dir, y)
           // Splay outward and droop: rotate the hanging spray up toward horizontal, around a random heading.
           q.setFromEuler(new THREE.Euler(1.0 + rand() * 0.6, rand() * Math.PI * 2, 0, 'YXZ'))
           const s = 1.1 + rand() * 0.8
@@ -151,7 +152,7 @@ export function Bamboo() {
       <primitive object={leaves} />
       {/* One solid cylinder per clump: you walk around bamboo, not through it. */}
       <RigidBody type="fixed" colliders={false}>
-        {list.map((c, i) => <CylinderCollider key={i} args={[3, 0.55]} position={[c.x, 3, c.z]} />)}
+        {list.map((c, i) => <CylinderCollider key={i} args={[3, 0.55]} position={[c.x, heightAt(c.x, c.z) + 3, c.z]} />)}
       </RigidBody>
     </>
   )
