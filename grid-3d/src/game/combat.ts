@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { ATTACKER, runtime, type EnemyState } from './runtime'
 import { ENEMY, PVP, type AttackDef } from './config'
-import { enemies, send, sendHit } from '../net/net'
+import { enemies, enemyClones, send, sendCloneHit, sendHit } from '../net/net'
 import { burst, FX_COLORS } from './fx'
 import { useGameStore } from '../store/gameStore'
 import { spawnDamageNumber } from './DamageNumbers'
@@ -46,6 +46,15 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
     if (nx * fx + nz * fz < minDot) continue
     r.lastSwing[attacker] = swingId
     sendHit(r, atk.damage * PVP.katanaDamage, nx, nz, atk.knock)
+    hits++
+  }
+
+  // Other players' clones: one hit kills.
+  for (const { r, i, pos } of enemyClones()) {
+    const dx = pos.x - origin.x, dz = pos.z - origin.z, d = Math.hypot(dx, dz)
+    if (d > atk.range || Math.abs(pos.y - origin.y) > 2) continue
+    if (d > 1e-3 && (dx * fx + dz * fz) / d < minDot) continue
+    sendCloneHit(r, i, pos)
     hits++
   }
 

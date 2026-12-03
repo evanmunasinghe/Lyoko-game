@@ -29,6 +29,7 @@ export interface EnemyState {
 /** What other systems (networking) need to know about one Triplicate clone. */
 export interface CloneView {
   visible: boolean
+  dead: boolean // cut down this Triplicate (one hit kills); back next cast
   pos: THREE.Vector3 // body center
   facing: number
   anim: { current: AnimState }

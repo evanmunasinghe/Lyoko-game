@@ -5,7 +5,8 @@ import { KaitoModel } from '../characters/KaitoModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useGameStore } from '../store/gameStore'
 import { CLONE, COMBO, PLAYER } from './config'
-import { ATTACKER, gameDt, runtime } from './runtime'
+import { ATTACKER, gameDt, runtime, type CloneView } from './runtime'
+import * as sfx from '../audio/sfx'
 import { strike } from './combat'
 import { burst, FX_COLORS } from './fx'
 import { net } from '../net/net'
@@ -23,6 +24,7 @@ interface CloneState {
   combo: number // clones run the same 3-hit combo as the player
   attackCD: number
   visible: boolean
+  dead: boolean
   spawnT: number
 }
 
@@ -39,6 +41,13 @@ function nearestTarget(from: THREE.Vector3, maxDist: number): { pos: THREE.Vecto
   return best
 }
 
+/** Clones die from a single hit of anything. */
+export function killClone(c: CloneView): void {
+  if (!c.visible || c.dead) return
+  c.dead = true // Clones' frame loop hides it with a burst
+  sfx.hit(c.pos)
+}
+
 /**
  * Triplicate copies. Always mounted (no React churn); shown while
  * runtime.triplicateLeft > 0. Each clone flanks the player, and breaks
@@ -53,7 +62,7 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
       facing: 0,
       anim: { current: newAnimState() },
       swingT: Infinity, swingId: 0, combo: 2, attackCD: 0,
-      visible: false, spawnT: 0,
+      visible: false, dead: false, spawnT: 0,
     })),
     [],
   )
@@ -76,13 +85,14 @@ export function Clones({ model: Model = KaitoModel }: { model?: ComponentType<Ch
       if (!g) return
 
       // Spawn / despawn with a burst of energy.
-      if (active && !c.visible) {
+      if (!active) c.dead = false // next Triplicate brings them back
+      if (active && !c.visible && !c.dead) {
         c.visible = true
         c.spawnT = 0
         c.pos.set(p.pos.x + Math.cos(p.facing) * c.side * 1.4, p.pos.y, p.pos.z - Math.sin(p.facing) * c.side * 1.4)
         c.facing = p.facing
         burst(c.pos, FX_COLORS.energy, 30, 5)
-      } else if (!active && c.visible) {
+      } else if ((!active || c.dead) && c.visible) {
         c.visible = false
         burst(c.pos, FX_COLORS.energy, 30, 5)
       }

@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { PLAYER, PVP, VESPER } from './config'
-import { enemies, sendHit } from '../net/net'
+import { enemies, enemyClones, sendCloneHit, sendHit } from '../net/net'
 import { gameDt, runtime } from './runtime'
 import { damageEnemy } from './combat'
 import { emit, FX_COLORS } from './fx'
@@ -60,6 +60,15 @@ export function Darts() {
           const n = Math.hypot(d.vel.x, d.vel.z) || 1
           sendHit(r, PVP.dartDamage, d.vel.x / n, d.vel.z / n, VESPER.dart.knock)
           runtime.hitStop = Math.max(runtime.hitStop, VESPER.dart.hitStop)
+          d.life = 0
+          break
+        }
+        if (d.own && d.life > 0) for (const { r, i, pos } of enemyClones()) {
+          rel.subVectors(pos, prev)
+          const u = THREE.MathUtils.clamp(rel.dot(seg) / len2, 0, 1)
+          rel.addScaledVector(seg, -u)
+          if (Math.hypot(rel.x, rel.z) > PLAYER.capsuleRadius + 0.15 || Math.abs(rel.y) > PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius) continue
+          sendCloneHit(r, i, pos)
           d.life = 0
           break
         }

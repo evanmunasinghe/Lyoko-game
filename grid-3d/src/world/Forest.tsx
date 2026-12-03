@@ -33,7 +33,8 @@ export function scatter(seed: number, count: number, scale: [number, number], rM
     const nearSpawn = Math.hypot(x, z - 10) < 10
     const inWater = near(x, z, MAP.pond, MAP.pond.r + 3)
     const inGrove = near(x, z, MAP.grove, MAP.grove.r + 2)
-    if (inPath || nearTower || nearSpawn || inWater || inGrove) continue
+    const inStructure = MAP.structures.some((c) => near(x, z, c, c.r))
+    if (inPath || nearTower || nearSpawn || inWater || inGrove || inStructure) continue
     out.push({ x, z, scale: scale[0] + rand() * (scale[1] - scale[0]), rot: rand() * Math.PI * 2 })
   }
   return out

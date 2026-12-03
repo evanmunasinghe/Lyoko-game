@@ -5,14 +5,68 @@ import { CuboidCollider, RigidBody } from '@react-three/rapier'
 import * as THREE from 'three'
 import { hdr, PALETTE, radialTexture } from './glow'
 
+type Box = { pos: [number, number, number]; size: [number, number, number]; rot?: [number, number, number] }
+
 // Floating digital blocks near spawn: something to jump on and test collision.
-const BLOCKS: { pos: [number, number, number]; size: [number, number, number] }[] = [
+const SPAWN_BLOCKS: Box[] = [
   { pos: [6, 0.5, 4], size: [3, 1, 3] },
   { pos: [9, 1.5, 0], size: [3, 1, 3] },
   { pos: [12, 2.6, -4], size: [3, 1, 3] },
   { pos: [-8, 0.75, -2], size: [4, 1.5, 4] },
   { pos: [-5, 2.5, -20], size: [2.5, 0.6, 2.5] },
 ]
+
+/** Parkour climb (east field): floating steps spiralling up to a lookout deck. */
+function parkour(cx: number, cz: number): Box[] {
+  const out: Box[] = []
+  for (let i = 0; i <= 10; i++) {
+    const a = (i * 40 * Math.PI) / 180, top = 1 + 1.2 * i, last = i === 10
+    out.push({ pos: [cx + Math.cos(a) * 6, top - 0.3, cz + Math.sin(a) * 6], size: last ? [5, 0.6, 5] : [2.5, 0.6, 2.5] })
+  }
+  return out
+}
+
+/** Watchtower: a pillar with stairs wound once around it, up to a deck with corner posts. */
+function watchtower(cx: number, cz: number): Box[] {
+  const deck = 10.4
+  const out: Box[] = [
+    { pos: [cx, (deck - 0.6) / 2, cz], size: [3, deck - 0.6, 3] },
+    { pos: [cx, deck - 0.3, cz], size: [4, 0.6, 4] },
+    ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([x, z]): Box => ({ pos: [cx + x * 1.8, deck + 0.4, cz + z * 1.8], size: [0.4, 0.8, 0.4] })),
+  ]
+  for (let i = 1; i <= 12; i++) {
+    const a = (i * Math.PI) / 6
+    out.push({ pos: [cx + Math.cos(a) * 3.8, 0.8 * i - 0.2, cz + Math.sin(a) * 3.8], size: [1.8, 0.4, 1.6], rot: [0, -a - Math.PI / 2, 0] })
+  }
+  return out
+}
+
+// Ruins (west field): broken walls with gaps and doorways, pillars, waist-high cover.
+const RUINS: Box[] = [
+  { pos: [-48, 1.5, -6], size: [8, 3, 0.8] },
+  { pos: [-38, 2, -6], size: [6, 4, 0.8] },
+  { pos: [-52, 1, 2], size: [0.8, 2, 8] },
+  { pos: [-28, 1.25, 4], size: [0.8, 2.5, 6] },
+  { pos: [-44, 1.75, 10], size: [5, 3.5, 0.8] },
+  { pos: [-34, 0.9, 10], size: [4, 1.8, 0.8] },
+  { pos: [-40, 3.75, -6], size: [10, 0.5, 0.8] }, // lintel over the doorway between the two walls
+  { pos: [-42, 2.5, 2], size: [1, 5, 1] },
+  { pos: [-36, 2, -1], size: [1, 4, 1] },
+  { pos: [-33, 1.5, 5], size: [1, 3, 1] },
+  { pos: [-46, 0.5, 4], size: [2.5, 1, 1.2] },
+  { pos: [-38, 0.5, 6], size: [1.2, 1, 2.5] },
+  { pos: [-31, 0.6, -2], size: [2, 1.2, 2] },
+]
+
+// Bridge over the pond, with a 15° ramp down at each end.
+const RAMP = (15 * Math.PI) / 180
+const BRIDGE: Box[] = [
+  { pos: [38, 1.8, -55], size: [22, 0.4, 2.5] },
+  { pos: [27 - 3.73, 0.8, -55], size: [7.7, 0.4, 2.5], rot: [0, 0, RAMP] },
+  { pos: [49 + 3.73, 0.8, -55], size: [7.7, 0.4, 2.5], rot: [0, 0, -RAMP] },
+]
+
+const BLOCKS: Box[] = [...SPAWN_BLOCKS, ...parkour(45, 0), ...RUINS, ...watchtower(60, -100), ...watchtower(-60, -100), ...BRIDGE]
 
 const CELL = 0.5 // world size of one grid cell on the deck
 
@@ -88,7 +142,7 @@ export function DataBlocks() {
   return (
     <group ref={root}>
       {BLOCKS.map((b, i) => (
-        <RigidBody key={i} type="fixed" colliders={false} position={b.pos}>
+        <RigidBody key={i} type="fixed" colliders={false} position={b.pos} rotation={b.rot}>
           <CuboidCollider args={[b.size[0] / 2, b.size[1] / 2, b.size[2] / 2]} />
           <Block size={b.size} />
         </RigidBody>

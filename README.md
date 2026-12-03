@@ -50,7 +50,7 @@ Fight up to **10 friends** in one shared room.
 | `Left click` | Main attack |
 | `Right click` | Second ability (dodge, shield or slam, depending on fighter) |
 | `Q` | Special ability |
-| `Shift` | Supersprint (toggle) |
+| `Shift` | Supersprint (toggle, Susantha) · Sprint (hold, others) |
 | `Esc` | Pause menu (host controls for the host) |
 
 📱 **On a phone:** hold it sideways. Drag on the left side to move, drag on the right side to look, and use the on-screen buttons to attack, use abilities and jump. Tap ❚❚ to pause.

@@ -11,7 +11,7 @@ import { BruteModel } from '../characters/BruteModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
 import { ABILITY, ARENA, BRUTE, COMBO, MAP, PLAYER, PVP, RELICS, SPAWN, VESPER, type CharacterId } from './config'
-import { enemies, net, send, sendHit, sendState } from '../net/net'
+import { enemies, enemyClones, net, send, sendCloneHit, sendHit, sendState } from '../net/net'
 import { fireDart, resetDarts } from './Darts'
 import { activeBuff, ATTACKER, gameDt, runtime } from './runtime'
 import { damageEnemy, strike } from './combat'
@@ -95,7 +95,7 @@ function hudSnapshot(a: AbilityTimers, character: CharacterId): HudSync {
       abilities: {
         darts: { active: a.aimHold > 0, cooldown: 0, label: e < V.dartCost ? 'NO ENERGY' : a.aimHold > 0 ? 'FIRING' : 'READY' },
         shield: { active: runtime.player.shield, cooldown: 0, label: runtime.player.shield ? 'UP' : e < V.shield.minEnergy ? 'NO ENERGY' : 'READY' },
-        sprint,
+        sprint: { active: false, cooldown: 0, label: 'HOLD' }, // plain sprint: no energy, no cooldown
       },
     }
   }
@@ -234,9 +234,10 @@ export function Player({ character }: PlayerProps) {
     const moving = move.lengthSq() > 0
     if (moving) move.normalize()
 
-    // --- Supersprint: Shift toggles on/off; drains energy; auto-cancels when empty.
+    // --- Supersprint (Susantha only): Shift toggles on/off; drains energy; auto-cancels when empty.
+    // Everyone else gets a plain hold-to-sprint (see the speed line below).
     const stopSprint = () => { runtime.sprinting = false; a.sprintCD = S.cooldown }
-    if (pressed('ShiftLeft', 'ShiftRight')) {
+    if (kaito && pressed('ShiftLeft', 'ShiftRight')) {
       if (runtime.sprinting) stopSprint()
       else if (a.sprintCD === 0 && runtime.energy >= S.minEnergy) runtime.sprinting = true
     }
@@ -342,6 +343,9 @@ export function Player({ character }: PlayerProps) {
         if (d > R || Math.abs(r.pos.y - pos.y) > 2.5) continue
         sendHit(r, atkS.damage * PVP.katanaDamage, d > 0.01 ? dx / d : 0, d > 0.01 ? dz / d : 1, atkS.knock)
       }
+      for (const { r, i, pos: cp } of enemyClones()) {
+        if (Math.hypot(cp.x - pos.x, cp.z - pos.z) <= R && Math.abs(cp.y - pos.y) <= 2.5) sendCloneHit(r, i, cp)
+      }
     }
 
     const atk = CB[a.combo]
@@ -413,7 +417,7 @@ export function Player({ character }: PlayerProps) {
 
     // Attacks commit you: barely any steering, plus a step-in lunge during the cut.
     const wading = Math.hypot(t.x - MAP.pond.x, t.z - MAP.pond.z) < MAP.pond.r && t.y < 1.5
-    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1) * (brute ? BRUTE.speed : 1) * (slamming ? 0.05 : 1)
+    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : !kaito && (k.held.has('ShiftLeft') || k.held.has('ShiftRight')) ? S.normal : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1) * (brute ? BRUTE.speed : 1) * (slamming ? 0.05 : 1)
     let pushX = 0, pushZ = 0
     if (attacking) {
       const cur = CB[a.combo]
