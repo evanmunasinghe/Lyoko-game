@@ -1,7 +1,7 @@
 import { useGameStore } from '../store/gameStore'
 import { useEffect, useState, type FormEvent } from 'react'
 import { lockPointer, unlockPointer } from '../input/pointerLock'
-import { goFullscreen, isTouch } from '../input/touch'
+import { goFullscreen, isTouch, toggleFullscreen } from '../input/touch'
 import { ControlsList } from './ControlsList'
 import { CHARACTERS, PVP, TEAMS, type CharacterId } from '../game/config'
 import { connect, hostCommand, net, send } from '../net/net'
@@ -44,6 +44,19 @@ function MuteToggle() {
   const muted = useGameStore((s) => s.muted)
   const toggle = useGameStore((s) => s.toggleMute)
   return <button className="btn btn--ghost" onClick={toggle}>Sound: {muted ? 'Off' : 'On'} <small>(M)</small></button>
+}
+
+function FullscreenToggle() {
+  const [on, setOn] = useState(() => !!document.fullscreenElement)
+  useEffect(() => {
+    const sync = () => setOn(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', sync)
+    return () => document.removeEventListener('fullscreenchange', sync)
+  }, [])
+  if (!document.fullscreenEnabled) {
+    return isTouch ? <p className="menu__tag">Full screen on iPhone: tap Share, then Add to Home Screen, and open the game from there.</p> : null
+  }
+  return <button className="btn btn--ghost" onClick={toggleFullscreen}>Full screen: {on ? 'On' : 'Off'}</button>
 }
 
 function QualityToggle() {
@@ -125,7 +138,7 @@ export function MainMenu() {
           </>
         )}
         {screen === 'online' && <div className="title-menu__sub">{back}<OnlineJoin /></div>}
-        {screen === 'settings' && <div className="title-menu__sub">{back}<h2>Settings</h2><QualityToggle /><MuteToggle /></div>}
+        {screen === 'settings' && <div className="title-menu__sub">{back}<h2>Settings</h2><QualityToggle /><MuteToggle /><FullscreenToggle /></div>}
         {screen === 'controls' && <div className="title-menu__sub">{back}<h2>Controls</h2><ControlsList /></div>}
       </nav>
 
@@ -197,6 +210,7 @@ export function PauseMenu() {
         {isHost && <HostPanel />}
         <QualityToggle />
         <MuteToggle />
+        <FullscreenToggle />
         <button className="btn btn--ghost" onClick={() => setPhase('menu')}>Main menu</button>
         <h2>Controls</h2>
         <ControlsList />
