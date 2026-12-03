@@ -9,7 +9,7 @@ import { clock, useSecondTick } from './HUD'
 
 const IDS = Object.keys(CHARACTERS) as CharacterId[]
 
-/** `hotkeys`: number keys 1-3 pick too (the death screens keep the mouse locked to the game). */
+/** `hotkeys`: number keys 1-4 pick too (the death screens keep the mouse locked to the game). */
 function CharacterSelect({ hotkeys = false }: { hotkeys?: boolean }) {
   const character = useGameStore((s) => s.character)
   const setCharacter = useGameStore((s) => s.setCharacter)
@@ -239,7 +239,7 @@ export function MatchEndOverlay() {
             ))}
           </tbody>
         </table>
-        <h2>Fighter for the next match{isTouch ? '' : ': press 1 · 2 · 3'}</h2>
+        <h2>Fighter for the next match{isTouch ? '' : ': press 1 – 4'}</h2>
         <CharacterSelect hotkeys />
       </div>
     </div>
@@ -259,7 +259,7 @@ export function RespawnOverlay() {
       <div className="panel menu">
         <h1 className="menu__danger">ELIMINATED</h1>
         <p className="menu__tag">by {killedBy || 'the grid'} · respawning in {PVP.respawn}s</p>
-        <h2>{isTouch ? 'Switch fighter' : 'Switch fighter: press 1 · 2 · 3'}</h2>
+        <h2>{isTouch ? 'Switch fighter' : 'Switch fighter: press 1 – 4'}</h2>
         <CharacterSelect hotkeys />
       </div>
     </div>

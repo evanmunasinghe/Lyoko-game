@@ -5,7 +5,8 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { useGameStore } from '../store/gameStore'
-import { ENEMY, SPAWN, TOWER, VESPER } from './config'
+import { ENEMY, SPAWN, TOWER, VESPER, type AttackDef } from './config'
+import { damageEnemy } from './combat'
 import { gameDt, runtime, screenAngle, type EnemyState } from './runtime'
 import { burst, emit, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
@@ -23,7 +24,7 @@ function makeEnemies(): EnemyState[] {
     list.push({
       id: list.length, home, pos: home.clone(), knock: new THREE.Vector3(),
       hp: ENEMY.hp, alive: true, respawnIn: 0, flash: 0, lastSwing: [-1, -1, -1],
-      stun: 0, mode: 'move', modeT: 0, attackCD: 0, dashDir: new THREE.Vector3(), dashHit: false,
+      stun: 0, mode: 'move', modeT: 0, attackCD: 0, dashDir: new THREE.Vector3(), dashHit: false, charm: 0,
     })
   }
   return list
@@ -31,6 +32,21 @@ function makeEnemies(): EnemyState[] {
 
 const flashColor = hdr('#ffffff', 6)
 const coreEmissive = new THREE.Color('#ff2a3a')
+const charmEmissive = new THREE.Color('#ff4fd0')
+
+/** A charmed drone's charge into another drone. */
+const CHARM_HIT: AttackDef = { duration: 0, hitStart: 0, hitEnd: 0, chainAt: 0, lunge: 0, range: 0, arc: 0, damage: 1, knock: 8, stun: 0.5, hitStop: 0, shake: 0 }
+
+/** Nearest live drone that isn't charmed (never the event boss). */
+function nearestFoe(e: EnemyState, all: EnemyState[]): EnemyState | null {
+  let best: EnemyState | null = null, bestD: number = ENEMY.aggro
+  for (const o of all) {
+    if (o === e || !o.alive || o.charm > 0 || o.boss) continue
+    const d = Math.hypot(o.pos.x - e.pos.x, o.pos.z - e.pos.z)
+    if (d < bestD) { bestD = d; best = o }
+  }
+  return best
+}
 
 /** One merged geometry for a ring of parts, so each part type costs one draw call per drone. */
 function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -89,9 +105,23 @@ const trail = new THREE.Vector3()
  * then charge in a straight line. Only the charge deals damage, so a well-timed
  * dodge or sidestep beats it. Hits stagger the drone and cancel its charge.
  */
-function think(e: EnemyState, p: THREE.Vector3, dt: number) {
+function think(e: EnemyState, p: THREE.Vector3, dt: number, all: EnemyState[]) {
   e.attackCD = Math.max(0, e.attackCD - dt)
   if (e.stun > 0) { e.stun -= dt; return }
+
+  // Charmed by Nethmi: hunt the other drones instead of the player; with none near, tag along behind her.
+  let foe: EnemyState | null = null
+  if (e.charm > 0) {
+    e.charm = Math.max(0, e.charm - dt)
+    foe = nearestFoe(e, all)
+    if (!foe) {
+      e.mode = 'move'
+      const mx = p.x - e.pos.x, mz = p.z - e.pos.z, md = Math.hypot(mx, mz)
+      if (md > 3) { const s = ENEMY.speed * dt / md; e.pos.x += mx * s; e.pos.z += mz * s }
+      return
+    }
+    p = foe.pos
+  }
 
   toPlayer.set(p.x - e.pos.x, 0, p.z - e.pos.z)
   const d = toPlayer.length()
@@ -99,7 +129,7 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
 
   switch (e.mode) {
     case 'move': {
-      const chasing = d < ENEMY.aggro
+      const chasing = !!foe || d < ENEMY.aggro
       const tx = chasing ? p.x : e.home.x
       const tz = chasing ? p.z : e.home.z
       const mx = tx - e.pos.x
@@ -128,7 +158,9 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
       e.pos.addScaledVector(e.dashDir, ENEMY.dashSpeed * dt)
       emit(e.pos, trail.copy(e.dashDir).multiplyScalar(-2), 0.3, FX_COLORS.virus, 0.1, 3)
       const pl = runtime.player
-      if (!e.dashHit && d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && pl.shield) {
+      if (foe) {
+        if (!e.dashHit && d < ENEMY.contactRange + 0.4) { e.dashHit = true; damageEnemy(foe, CHARM_HIT, e.dashDir.x, e.dashDir.z) }
+      } else if (!e.dashHit && d < ENEMY.contactRange && Math.abs(p.y - e.pos.y) < 1.5 && pl.shield) {
         // Charge into a raised shield: the drone bounces off, stunned, and the player takes nothing.
         e.dashHit = true
         e.mode = 'move'
@@ -146,7 +178,7 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
         useGameStore.getState().markHurt(screenAngle(Math.atan2(-e.dashDir.x, -e.dashDir.z)))
       }
       // Clones caught in the charge die instantly.
-      if (!e.dashHit) for (const c of runtime.clones) {
+      if (!e.dashHit && !foe) for (const c of runtime.clones) {
         if (c.visible && Math.hypot(c.pos.x - e.pos.x, c.pos.z - e.pos.z) < ENEMY.contactRange) { e.dashHit = true; killClone(c); break }
       }
       if (e.modeT <= 0) { e.mode = 'recover'; e.modeT = ENEMY.recover }
@@ -200,10 +232,11 @@ export function Enemies() {
             e.pos.copy(e.home)
             e.knock.set(0, 0, 0)
             e.mode = 'move'
+            e.charm = 0
             burst(e.pos, FX_COLORS.virus, 20, 4)
           }
         } else {
-          think(e, p, dt)
+          think(e, p, dt, enemies)
           e.pos.addScaledVector(e.knock, dt)
           e.knock.multiplyScalar(Math.exp(-6 * dt))
           // Hover bob; a charging drone drops to the player's height.
@@ -225,8 +258,8 @@ export function Enemies() {
       shards.rotation.y = t * 2.5
       ground.position.y = heightAt(e.pos.x, e.pos.z) + 0.03 - e.pos.y // stays on the floor while the drone bobs
       const flashing = e.flash > 0
-      coreMats[i].emissive.copy(flashing ? flashColor : coreEmissive)
-      coreMats[i].emissiveIntensity = flashing ? 1 : charge > 0 ? charge * 0.5 : (Math.sin(t * 6 + e.id) * 0.5 + 0.5) * 0.03 // faint heartbeat; dark metal shows even a little
+      coreMats[i].emissive.copy(flashing ? flashColor : e.charm > 0 ? charmEmissive : coreEmissive)
+      coreMats[i].emissiveIntensity = flashing ? 1 : e.charm > 0 ? 0.35 : charge > 0 ? charge * 0.5 : (Math.sin(t * 6 + e.id) * 0.5 + 0.5) * 0.03 // faint heartbeat; dark metal shows even a little
       // Staggered drones wobble; charging ones swell slightly.
       const wobble = e.stun > 0 ? Math.sin(t * 40) * 0.25 * Math.min(1, e.stun * 3) : 0
       g.rotation.z = wobble

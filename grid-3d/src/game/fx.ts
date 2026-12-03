@@ -32,6 +32,7 @@ export const FX_COLORS = {
   spark: hdr('#ffb070', 4),
   virus: hdr('#ff3a3a', 3),
   dart: hdr(PALETTE.amber, 4),
+  charm: hdr('#ff6fd8', 4),
   water: new THREE.Color('#9fc4d6'),
 } as const
 

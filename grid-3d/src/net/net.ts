@@ -158,12 +158,21 @@ function onMessage(m: any): void {
       net.remotes.delete(m.from)
       break
     case 'dart':
-      fireDart(new THREE.Vector3().fromArray(m.a), new THREE.Vector3().fromArray(m.b), false)
+      fireDart(new THREE.Vector3().fromArray(m.a), new THREE.Vector3().fromArray(m.b), false, m.k)
       sfx.dart(new THREE.Vector3().fromArray(m.a))
       break
     case 'hit':
       takeHit(m)
       break
+    case 'charm': { // Nethmi's Charm: no attacks for a few seconds, drifting toward her
+      const pl = runtime.player
+      if (m.to !== net.id || store.phase !== 'playing' || pl.invuln > 0) break
+      if (pl.shield) { burst(pl.pos, FX_COLORS.dart, 12, 5); sfx.block(); break }
+      pl.charm = { until: performance.now() + Math.min(5, Number(m.d) || 0) * 1000, from: m.from }
+      burst(pl.pos, FX_COLORS.charm, 24, 4)
+      sfx.shield(false)
+      break
+    }
     case 'event':
       setEvent(m.event, m.now)
       if (m.relics) net.relics = m.relics.map((r: { kind: RelicKind; readyAt: number }) => ({ kind: r.kind, readyAt: Date.now() + (r.readyAt - m.now) }))

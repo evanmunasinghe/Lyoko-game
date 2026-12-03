@@ -24,6 +24,7 @@ export interface EnemyState {
   dashHit: boolean // already hit the player during this charge
   radius?: number // body radius for hit tests (the event boss is big)
   boss?: boolean // hits go to the relay instead of local hp
+  charm: number // seconds left fighting for the player (Nethmi's Charm)
 }
 
 /** What other systems (networking) need to know about one Triplicate clone. */
@@ -43,6 +44,7 @@ export const runtime = {
     invuln: 0, // seconds of invulnerability left (dodge, after being hit)
     interact: false, // E held
     shield: false, // Vesper's shield is up
+    charm: { until: 0, from: 0 }, // online: charmed by player `from` until performance.now() > until
   },
   tower: {
     state: 'active' as 'active' | 'off',

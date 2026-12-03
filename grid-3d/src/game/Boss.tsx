@@ -21,7 +21,7 @@ export function Boss() {
   const boss = useMemo<EnemyState>(() => ({
     id: 999, home: new THREE.Vector3(BOSS.pos[0], HOVER, BOSS.pos[1]), pos: new THREE.Vector3(BOSS.pos[0], HOVER, BOSS.pos[1]),
     knock: new THREE.Vector3(), hp: BOSS.hp, alive: false, respawnIn: 0, flash: 0, lastSwing: [-1, -1, -1], stun: 0,
-    mode: 'move', modeT: 0, attackCD: 0, dashDir: new THREE.Vector3(), dashHit: false, radius: BOSS.radius, boss: true,
+    mode: 'move', modeT: 0, attackCD: 0, dashDir: new THREE.Vector3(), dashHit: false, charm: 0, radius: BOSS.radius, boss: true,
   }), [])
   const look = useMemo(droneLook, [])
   const bodyMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1a1d22', metalness: 0.85, roughness: 0.3, emissive: new THREE.Color('#ff2a3a'), emissiveIntensity: 0.1 }), [])

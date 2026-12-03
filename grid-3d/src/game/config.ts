@@ -27,6 +27,7 @@ export const SPAWN = { x: 0, y: 2, z: 10 } as const
 export const PVP = {
   katanaDamage: 14, // per combo point: 14 / 14 / 28
   dartDamage: 6,
+  boltDamage: 10,
   respawn: 3, // seconds
   scoreLimit: 20, // must match the relay's SCORE_LIMIT (worker/index.js)
   spawns: [
@@ -209,7 +210,18 @@ export const VESPER = {
   mantle: { up: 5, forward: 4 },
 } as const
 
-export type CharacterId = 'kaito' | 'vesper' | 'brute'
+/** Nethmi, the wing mage: arcane bolts, Charm, and wings (hold Space in the air; flapping drains energy). */
+export const MAGE = {
+  bolt: { duration: 0, hitStart: 0, hitEnd: 0, chainAt: 0, lunge: 0, range: 0, arc: 0, damage: 1.5, knock: 6, stun: 0.35, hitStop: 0.04, shake: 0.15 } as AttackDef,
+  fireRate: 0.35,
+  boltCost: 6,
+  boltSpeed: 32,
+  boltLife: 1.4,
+  charm: { cost: 30, cooldown: 10, range: 12, arc: Math.PI / 2, droneTime: 6, pvpTime: 3, castTime: 0.5, pull: 0.6 },
+  fly: { lift: 6, drain: 22, minEnergy: 5, glideFall: 2, maxHeight: 18, airSpeed: 1.15 },
+} as const
+
+export type CharacterId = 'kaito' | 'vesper' | 'brute' | 'mage'
 
 /** Menu, HUD and controls text per character. Slots: [ability id, key, HUD name]. */
 export const CHARACTERS = {
@@ -233,5 +245,12 @@ export const CHARACTERS = {
     blurb: ['Wrist darts: rapid ranged fire', 'Energy shield bounces charges', 'Climbs walls, double jump'],
     slots: [['darts', 'LMB', 'Darts'], ['shield', 'RMB', 'Shield'], ['sprint', 'Shift', 'Sprint']],
     controls: [['Left click (hold)', 'Wrist darts, aim with the crosshair'], ['Right click (hold)', 'Energy shield'], ['Space (in air)', 'Flip jump'], ['Space (hold at a wall)', 'Climb'], ['Shift', 'Sprint (hold)']],
+  },
+  mage: {
+    name: 'Nethmi',
+    title: 'Wing Mage',
+    blurb: ['Arcane bolts: heavy ranged magic', 'Charm: enemies fight for you', 'Wings: hold Space to fly (drains energy)'],
+    slots: [['bolts', 'LMB', 'Bolts'], ['charm', 'Q', 'Charm'], ['wings', 'Space', 'Wings']],
+    controls: [['Left click (hold)', 'Arcane bolts, aim with the crosshair'], ['Q', 'Charm enemies in front'], ['Space (hold in air)', 'Fly: drains energy; let go to glide'], ['Shift', 'Sprint (hold)']],
   },
 } as const

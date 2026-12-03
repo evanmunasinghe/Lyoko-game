@@ -10,7 +10,7 @@ const RELIC_SLOTS = 6 // must match RELICS.spots.length (src/game/config.ts)
 const RELIC_KINDS = ['rage', 'ghost', 'haste', 'mend']
 const RELIC_RESPAWN = 30000 // ms
 const BOUNTY_STREAK = 3, BOUNTY_POINTS = 2 // must match BOUNTY (src/game/config.ts)
-const CHARACTERS = ['kaito', 'vesper', 'brute']
+const CHARACTERS = ['kaito', 'vesper', 'brute', 'mage']
 const TEAMS_MIN_PLAYERS = 4 // fewer than this: always free-for-all
 const EVENT_KINDS = ['bloodmoon', 'fog', 'relicrain', 'boss'] // must match EVENTS (src/game/config.ts)
 const BOSS_HP = 60, BOSS_POINTS = 5, BOSS_MAX_HIT = 4 // hp in combo points (a katana finisher deals 2)

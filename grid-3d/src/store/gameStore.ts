@@ -9,7 +9,7 @@ import * as sfx from '../audio/sfx'
 
 export type Phase = 'menu' | 'playing' | 'paused' | 'gameover'
 export type Quality = 'high' | 'low'
-export type AbilityId = 'katana' | 'sprint' | 'triplicate' | 'darts' | 'shield' | 'punch' | 'slam' | 'charge'
+export type AbilityId = 'katana' | 'sprint' | 'triplicate' | 'darts' | 'shield' | 'punch' | 'slam' | 'charge' | 'bolts' | 'charm' | 'wings'
 
 export interface AbilityHud {
   active: boolean

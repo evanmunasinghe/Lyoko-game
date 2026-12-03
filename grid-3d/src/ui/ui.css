@@ -132,7 +132,7 @@ kbd {
 .menu__danger { color: #ff5a64 !important; text-shadow: 0 0 18px rgba(255, 70, 90, 0.7) !important; }
 
 /* Character select on the main menu */
-.char-select { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 4px; }
+.char-select { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 6px 0 4px; }
 .char-card {
   --accent: var(--cyan);
   text-align: left; cursor: pointer; padding: 10px 12px; color: var(--text); font: inherit;
@@ -140,6 +140,7 @@ kbd {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .char-card--vesper { --accent: #ffaa3c; }
+.char-card--mage { --accent: #d77dff; }
 .char-card b { display: block; font-size: 16px; letter-spacing: 0.15em; text-transform: uppercase; color: var(--accent); }
 .char-card small { display: block; font-size: 11px; letter-spacing: 0.15em; color: var(--muted); text-transform: uppercase; margin-bottom: 6px; }
 .char-card ul { margin: 0; padding-left: 16px; font-size: 12px; color: var(--muted); }
@@ -271,6 +272,8 @@ kbd {
 .overlay .char-card { --accent: var(--blood); background: rgba(10, 4, 6, 0.78); border-color: rgba(232, 220, 196, 0.14); border-radius: 0; padding: 14px 16px; }
 .overlay .char-card--vesper { --accent: var(--ember); }
 .overlay .char-card--brute { --accent: #d9a05a; }
+.overlay .char-card--mage { --accent: #d77dff; }
+.charmed-banner { background: rgba(140, 20, 110, 0.75); border-color: #ff4fd0; }
 @media (max-width: 720px) { .char-select { grid-template-columns: 1fr; } }
 
 /* Embers drifting up from the bottom */

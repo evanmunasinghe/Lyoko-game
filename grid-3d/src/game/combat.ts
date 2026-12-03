@@ -19,7 +19,7 @@ export function strike(attacker: number, swingId: number, origin: THREE.Vector3,
   let hits = 0
 
   for (const e of runtime.enemies) {
-    if (!e.alive || e.lastSwing[attacker] === swingId) continue
+    if (!e.alive || e.charm > 0 || e.lastSwing[attacker] === swingId) continue
     const dx = e.pos.x - origin.x
     const dz = e.pos.z - origin.z
     const d = Math.hypot(dx, dz)
