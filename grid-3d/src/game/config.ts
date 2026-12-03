@@ -108,6 +108,11 @@ export const ARENA = { center: [0, -40] as [number, number], radius: 150, wallHe
 export const MAP = {
   pond: { x: 38, z: -55, r: 9 },
   grove: { x: -45, z: -50, r: 20 }, // bamboo
+  // Clearings for the structures in DataBlocks.tsx: parkour, ruins, two watchtowers, pond bridge ends.
+  structures: [
+    { x: 45, z: 0, r: 12 }, { x: -40, z: 2, r: 16 }, { x: 60, z: -100, r: 9 }, { x: -60, z: -100, r: 9 },
+    { x: 21, z: -55, r: 6 }, { x: 55, z: -55, r: 6 },
+  ],
 } as const
 
 export const WORLD_SIZE = 165 // half-extent of the ground, centered on ARENA.center: 15 m past the wall
@@ -141,7 +146,7 @@ export const ABILITY = {
     aimAssist: { range: 4.5, angle: 1.2 }, // snap toward an enemy within this cone (radians, half-angle)
   },
   dodge: { duration: 0.4, speed: 13, invuln: 0.3, cost: 12, cooldown: 0.5 },
-  sprint: { multiplier: 2.2, drain: 22, minEnergy: 10, cooldown: 0.4 },
+  sprint: { normal: 1.4, multiplier: 2.2, drain: 22, minEnergy: 10, cooldown: 0.4 },
   triplicate: { cost: 35, duration: 9, cooldown: 14 },
   energy: { max: 100, regen: 14, regenDelay: 0.8 },
 } as const
@@ -220,13 +225,13 @@ export const CHARACTERS = {
     title: 'Iron Brawler',
     blurb: ['Gauntlet punches, 140 life', 'Ground Slam: knocks everyone back', 'Charge: rush and bowl them over'],
     slots: [['punch', 'LMB', 'Gauntlets'], ['slam', 'RMB', 'Ground Slam'], ['charge', 'Q', 'Charge']],
-    controls: [['Left click', 'Gauntlet punches (click again to combo)'], ['Right click', 'Ground Slam'], ['Q', 'Charge'], ['Shift', 'Supersprint (toggle)']],
+    controls: [['Left click', 'Gauntlet punches (click again to combo)'], ['Right click', 'Ground Slam'], ['Q', 'Charge'], ['Shift', 'Sprint (hold)']],
   },
   vesper: {
     name: 'Mahinda',
     title: 'Signal Scout',
     blurb: ['Wrist darts: rapid ranged fire', 'Energy shield bounces charges', 'Climbs walls, double jump'],
-    slots: [['darts', 'LMB', 'Darts'], ['shield', 'RMB', 'Shield'], ['sprint', 'Shift', 'Supersprint']],
-    controls: [['Left click (hold)', 'Wrist darts, aim with the crosshair'], ['Right click (hold)', 'Energy shield'], ['Space (in air)', 'Flip jump'], ['Space (hold at a wall)', 'Climb'], ['Shift', 'Supersprint (toggle)']],
+    slots: [['darts', 'LMB', 'Darts'], ['shield', 'RMB', 'Shield'], ['sprint', 'Shift', 'Sprint']],
+    controls: [['Left click (hold)', 'Wrist darts, aim with the crosshair'], ['Right click (hold)', 'Energy shield'], ['Space (in air)', 'Flip jump'], ['Space (hold at a wall)', 'Climb'], ['Shift', 'Sprint (hold)']],
   },
 } as const

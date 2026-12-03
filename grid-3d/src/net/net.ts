@@ -3,6 +3,7 @@ import { newAnimState, type AnimState } from '../characters/types'
 import { BOSS, BOUNTY, EVENTS, RELICS, type CharacterId, type RelicKind } from '../game/config'
 import { activeBuff, runtime } from '../game/runtime'
 import { fireDart } from '../game/Darts'
+import { killClone } from '../game/Clones'
 import { burst, FX_COLORS } from '../game/fx'
 import { spawnDamageNumber } from '../game/DamageNumbers'
 import * as sfx from '../audio/sfx'
@@ -202,7 +203,9 @@ function onMessage(m: any): void {
 }
 
 /** The attacker decided we got hit; dodge i-frames and Vesper's shield still block it. */
-function takeHit(m: { from: number; d: number; k: [number, number] }): void {
+function takeHit(m: { from: number; d: number; k: [number, number]; c?: number }): void {
+  // A hit on one of my clones: index into the visible clones, as sendState sent them.
+  if (m.c !== undefined) { const c = runtime.clones.filter((c) => c.visible)[m.c]; if (c) killClone(c); return }
   const store = useGameStore.getState()
   const pl = runtime.player
   if (store.phase !== 'playing' || pl.invuln > 0) return
@@ -240,6 +243,15 @@ export function sendHit(r: Remote, damage: number, nx: number, nz: number, knock
   spawnDamageNumber(r.pos, damage)
   useGameStore.getState().markHit()
   sfx.hit(r.pos)
+}
+
+/** Every enemy player's visible clone; one hit kills it (the owner removes it). */
+export const enemyClones = () => enemies().flatMap((r) => r.clones.filter((c) => c.visible).map((c, i) => ({ r, i, pos: c.pos })))
+
+export function sendCloneHit(r: Remote, i: number, pos: THREE.Vector3): void {
+  send({ t: 'hit', to: r.id, c: i, d: 0, k: [0, 0] })
+  burst(pos, FX_COLORS.energy, 20, 5)
+  sfx.hit(pos)
 }
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000

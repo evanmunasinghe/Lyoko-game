@@ -1,3 +1,4 @@
+import { killClone } from './Clones'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -142,6 +143,10 @@ function think(e: EnemyState, p: THREE.Vector3, dt: number) {
         useGameStore.getState().damage(ENEMY.damage)
         sfx.hurt()
         useGameStore.getState().markHurt(screenAngle(Math.atan2(-e.dashDir.x, -e.dashDir.z)))
+      }
+      // Clones caught in the charge die instantly.
+      if (!e.dashHit) for (const c of runtime.clones) {
+        if (c.visible && Math.hypot(c.pos.x - e.pos.x, c.pos.z - e.pos.z) < ENEMY.contactRange) { e.dashHit = true; killClone(c); break }
       }
       if (e.modeT <= 0) { e.mode = 'recover'; e.modeT = ENEMY.recover }
       break
