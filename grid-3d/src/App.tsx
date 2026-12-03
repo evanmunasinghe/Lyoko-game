@@ -3,6 +3,8 @@ import { Canvas } from '@react-three/fiber'
 import { Physics } from '@react-three/rapier'
 import { useGameStore } from './store/gameStore'
 import { lockPointer, usePointerLockPause } from './input/pointerLock'
+import { isTouch } from './input/touch'
+import { TouchControls } from './ui/TouchControls'
 import { World } from './world/World'
 import { CAMERA } from './game/config'
 import { Player } from './game/Player'
@@ -64,6 +66,8 @@ export default function App() {
       </Canvas>
 
       {!SCREENSHOT_MODE && phase !== 'menu' && <HUD />}
+      {!SCREENSHOT_MODE && isTouch && phase === 'playing' && <TouchControls />}
+      {isTouch && phase !== 'menu' && <div className="rotate-hint">Turn your phone sideways to play</div>}
       {!SCREENSHOT_MODE && phase === 'menu' && <MainMenu />}
       {!SCREENSHOT_MODE && phase === 'paused' && <PauseMenu />}
       {!SCREENSHOT_MODE && phase === 'gameover' && (online ? (matchOver ? <MatchEndOverlay /> : <RespawnOverlay />) : <GameOverMenu />)}

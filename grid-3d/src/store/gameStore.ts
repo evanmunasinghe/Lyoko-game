@@ -1,3 +1,4 @@
+import { isTouch } from '../input/touch'
 import { create } from 'zustand'
 import { BRUTE, CHARACTERS, type CharacterId, type EventKind } from '../game/config'
 import * as sfx from '../audio/sfx'
@@ -151,7 +152,7 @@ export const useGameStore = create<GameState>()((set, get) => ({
   phase: 'menu',
   character: 'kaito',
   setCharacter: (character) => set({ character, ...freshRun(character) }),
-  quality: 'high',
+  quality: isTouch ? 'low' : 'high', // phones: start on Low
   runId: 0,
   maxEnergy: 100,
   sector: 'Digital Forest',

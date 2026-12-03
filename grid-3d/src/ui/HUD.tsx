@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useGameStore, type AbilityId } from '../store/gameStore'
 import { BOSS, BOUNTY, CHARACTERS, EVENTS, PVP, RELICS, TEAMS } from '../game/config'
 import { net } from '../net/net'
+import { isTouch } from '../input/touch'
 import { activeBuff, runtime, screenAngle } from '../game/runtime'
 import { zoneState } from '../world/CursedZone'
 
@@ -118,7 +119,7 @@ function Scoreboard() {
           ))}
         </tbody>
       </table>
-      {ownerId === net.id && <div className="killfeed host-hint">You are the host · Esc for host controls</div>}
+      {ownerId === net.id && <div className="killfeed host-hint">You are the host · {isTouch ? 'tap ❚❚' : 'Esc'} for host controls</div>}
       {feed.map((f) => <div key={f.id} className="killfeed">{f.text}</div>)}
     </section>
   )
@@ -152,7 +153,7 @@ function TowerPrompt() {
   return (
     <div className="panel tower-prompt">
       <div className="panel__title">Tower core</div>
-      {label ? <p>{label}</p> : <p>Hold <kbd>E</kbd> to deactivate</p>}
+      {label ? <p>{label}</p> : <p>Hold {isTouch ? <b>Capture</b> : <kbd>E</kbd>} to deactivate</p>}
       <div className="meter__track"><div className="tower-prompt__fill" style={{ width: `${progress * 100}%` }} /></div>
     </div>
   )

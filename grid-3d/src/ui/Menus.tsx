@@ -1,6 +1,7 @@
 import { useGameStore } from '../store/gameStore'
 import { useEffect, useState, type FormEvent } from 'react'
 import { lockPointer, unlockPointer } from '../input/pointerLock'
+import { goFullscreen, isTouch } from '../input/touch'
 import { ControlsList } from './ControlsList'
 import { CHARACTERS, PVP, TEAMS, type CharacterId } from '../game/config'
 import { connect, hostCommand, net, send } from '../net/net'
@@ -29,7 +30,7 @@ function CharacterSelect({ hotkeys = false }: { hotkeys?: boolean }) {
         const c = CHARACTERS[id]
         return (
           <button key={id} className={`char-card char-card--${id} ${character === id ? 'is-selected' : ''}`} onClick={() => pick(id)}>
-            <b>{hotkeys && <kbd>{i + 1}</kbd>} {c.name}</b>
+            <b>{hotkeys && !isTouch && <kbd>{i + 1}</kbd>} {c.name}</b>
             <small>{c.title}</small>
             <ul>{c.blurb.map((l) => <li key={l}>{l}</li>)}</ul>
           </button>
@@ -68,6 +69,7 @@ function OnlineJoin() {
   const join = async (e: FormEvent) => {
     e.preventDefault()
     save('grid.name', name)
+    goFullscreen() // must run inside the tap, before the await
     setStatus('Connecting…')
     try {
       await connect(name.trim() || 'Player', character, password)
@@ -97,7 +99,7 @@ const Embers = () => <div className="embers" aria-hidden>{Array.from({ length: 1
 export function MainMenu() {
   const setPhase = useGameStore((s) => s.setPhase)
   const [screen, setScreen] = useState<MenuScreen>('root')
-  const start = () => { setPhase('playing'); lockPointer() }
+  const start = () => { setPhase('playing'); lockPointer(); goFullscreen() }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setScreen('root') }
     addEventListener('keydown', onKey)
@@ -223,7 +225,7 @@ export function MatchEndOverlay() {
             ))}
           </tbody>
         </table>
-        <h2>Fighter for the next match: press 1 · 2 · 3</h2>
+        <h2>Fighter for the next match{isTouch ? '' : ': press 1 · 2 · 3'}</h2>
         <CharacterSelect hotkeys />
       </div>
     </div>
@@ -243,7 +245,7 @@ export function RespawnOverlay() {
       <div className="panel menu">
         <h1 className="menu__danger">ELIMINATED</h1>
         <p className="menu__tag">by {killedBy || 'the grid'} · respawning in {PVP.respawn}s</p>
-        <h2>Switch fighter: press 1 · 2 · 3</h2>
+        <h2>{isTouch ? 'Switch fighter' : 'Switch fighter: press 1 · 2 · 3'}</h2>
         <CharacterSelect hotkeys />
       </div>
     </div>

@@ -386,3 +386,43 @@ kbd {
 .char-select > * { min-width: 0; }
 .char-select--compact .char-card b { font-size: 13px; letter-spacing: 0.06em; }
 .char-select--compact .char-card small { letter-spacing: 0.08em; }
+
+/* ---------- Touch / phones ---------- */
+body { overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.touch { position: absolute; inset: 0; z-index: 50; touch-action: none; }
+.touch__stick { position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.25); background: rgba(0, 0, 0, 0.2); pointer-events: none; }
+.touch__stick i { position: absolute; left: 32px; top: 32px; width: 48px; height: 48px; border-radius: 50%; background: rgba(255, 60, 80, 0.55); box-shadow: 0 0 16px rgba(255, 40, 60, 0.6); }
+.touch__buttons {
+  position: absolute; right: calc(16px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(3, auto); gap: 10px; align-items: end; direction: rtl;
+}
+.touch__btn {
+  direction: ltr; width: 62px; height: 62px; border-radius: 50%; touch-action: none;
+  border: 2px solid rgba(255, 90, 100, 0.55); background: rgba(20, 4, 8, 0.55); color: #ffd9dc;
+  font: 600 9px/1.1 system-ui, sans-serif; text-transform: uppercase; overflow: hidden; padding: 0 4px;
+}
+.touch__btn:active { background: rgba(200, 30, 50, 0.6); }
+.touch__btn--main { width: 84px; height: 84px; font-size: 12px; border-color: rgba(255, 60, 80, 0.9); }
+.touch__btn--jump { border-color: rgba(120, 220, 255, 0.6); }
+.touch__pause {
+  position: absolute; top: calc(10px + env(safe-area-inset-top)); right: calc(50% - 22px); width: 44px; height: 44px;
+  border-radius: 10px; border: 1px solid rgba(255, 255, 255, 0.3); background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 14px;
+}
+.rotate-hint { display: none; }
+@media (pointer: coarse) {
+  .hud { zoom: 0.62; }
+  .hud__abilities { bottom: auto; top: 172px; left: 20px; transform: none; } /* bottom belongs to the thumbs */
+  .hud__online { top: 90px; } /* below the pause button */
+  .title-screen { overflow-y: auto; align-content: start; }
+  .menu { max-height: 100dvh; overflow-y: auto; }
+}
+@media (pointer: coarse) and (orientation: portrait) {
+  .rotate-hint {
+    display: grid; place-items: center; position: fixed; inset: 0; z-index: 200; padding: 24px; text-align: center;
+    background: #050106; color: #ffd9dc; font: 600 20px system-ui, sans-serif;
+  }
+}
+@media (pointer: coarse) and (max-height: 500px) {
+  .overlay { zoom: 0.6; } /* phone in landscape: menus are sized for desktop */
+  .menu { max-height: calc(100dvh / 0.6 - 24px); } /* dvh is zoomed too */
+}
