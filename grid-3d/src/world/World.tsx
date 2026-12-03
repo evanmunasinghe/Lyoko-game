@@ -3,6 +3,8 @@ import { Ground } from './Ground'
 import { Forest } from './Forest'
 import { DataBlocks } from './DataBlocks'
 import { DataTower } from './DataTower'
+import { Structures } from './Structures'
+import { Mountains } from './Mountains'
 import { ArenaWall } from './ArenaWall'
 import { DataParticles } from './DataParticles'
 import { Sky } from './Sky'
@@ -36,6 +38,7 @@ export function World() {
       <directionalLight position={[0, 10, -30]} intensity={1.2} color="#2f7dff" />
 
       <Ground />
+      <Mountains />
       <Forest />
       <Grass />
       <GroundCover />
@@ -43,6 +46,7 @@ export function World() {
       <Pond />
       <Bamboo />
       <DataBlocks />
+      <Structures />
       <DataTower />
       <ArenaWall />
       <DataParticles />

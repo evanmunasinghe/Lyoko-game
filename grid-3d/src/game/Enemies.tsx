@@ -1,3 +1,4 @@
+import { heightAt } from '../world/terrain'
 import { killClone } from './Clones'
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
@@ -18,7 +19,7 @@ function makeEnemies(): EnemyState[] {
   while (list.length < ENEMY.count) {
     const x = (rand() - 0.5) * 60
     const z = SPAWN.z - 15 - rand() * (SPAWN.z - TOWER.position[2] - 15) // between spawn and tower
-    const home = new THREE.Vector3(x, ENEMY.hover, z)
+    const home = new THREE.Vector3(x, heightAt(x, z) + ENEMY.hover, z)
     list.push({
       id: list.length, home, pos: home.clone(), knock: new THREE.Vector3(),
       hp: ENEMY.hp, alive: true, respawnIn: 0, flash: 0, lastSwing: [-1, -1, -1],
@@ -207,7 +208,7 @@ export function Enemies() {
           e.knock.multiplyScalar(Math.exp(-6 * dt))
           // Hover bob; a charging drone drops to the player's height.
           const bob = e.mode === 'dash' ? 0 : Math.sin(t * 2 + e.id) * 0.25
-          e.pos.y = THREE.MathUtils.damp(e.pos.y, ENEMY.hover + bob, 10, dt)
+          e.pos.y = THREE.MathUtils.damp(e.pos.y, heightAt(e.pos.x, e.pos.z) + ENEMY.hover + bob, 10, dt)
           e.flash = Math.max(0, e.flash - dt)
           if (e.mode !== 'dash') g.rotation.y = Math.atan2(p.x - e.pos.x, p.z - e.pos.z) // eye tracks the player
         }
@@ -222,7 +223,7 @@ export function Enemies() {
       spikes.rotation.set(t * (0.4 + charge * 6) + e.id, t * 0.6, 0)
       ring.rotation.set(Math.PI / 2 + Math.sin(t * 1.7 + e.id) * 0.35, 0, t * 2)
       shards.rotation.y = t * 2.5
-      ground.position.y = 0.03 - e.pos.y // stays on the floor while the drone bobs
+      ground.position.y = heightAt(e.pos.x, e.pos.z) + 0.03 - e.pos.y // stays on the floor while the drone bobs
       const flashing = e.flash > 0
       coreMats[i].emissive.copy(flashing ? flashColor : coreEmissive)
       coreMats[i].emissiveIntensity = flashing ? 1 : charge > 0 ? charge * 0.5 : (Math.sin(t * 6 + e.id) * 0.5 + 0.5) * 0.03 // faint heartbeat; dark metal shows even a little

@@ -56,7 +56,7 @@ export function Pond() {
     const rocks: Placement[] = []
     for (let i = 0; i < 22; i++) {
       const a = (i / 22) * Math.PI * 2 + rand() * 0.2, d = R + 0.2 + rand() * 1.2
-      rocks.push({ x: PX + Math.cos(a) * d, z: PZ + Math.sin(a) * d, scale: 0.2 + rand() * 0.35, rot: rand() * 6.28 })
+      rocks.push({ x: PX + Math.cos(a) * d, y: 0, z: PZ + Math.sin(a) * d, scale: 0.2 + rand() * 0.35, rot: rand() * 6.28 })
     }
 
     // Reeds: clumps on the bank and in the shallows at the edge.

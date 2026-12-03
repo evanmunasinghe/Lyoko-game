@@ -18,6 +18,7 @@ import { damageEnemy, strike } from './combat'
 import { burst, emit, FX_COLORS } from './fx'
 import * as sfx from '../audio/sfx'
 import { useCastShadow } from '../world/shadows'
+import { heightAt } from '../world/terrain'
 
 const K = ABILITY.katana
 const D = ABILITY.dodge
@@ -572,8 +573,8 @@ export function Player({ character }: PlayerProps) {
         return { render: { ...gl.info.render }, heavy: heavy.slice(0, 12) }
       },
       tp(x: number, z: number, yaw = 0, pitch = 0.35) {
-        body.current?.setTranslation({ x, y: 0.9, z }, true)
-        runtime.player.pos.set(x, 0.9, z)
+        body.current?.setTranslation({ x, y: heightAt(x, z) + 0.9, z }, true)
+        runtime.player.pos.set(x, heightAt(x, z) + 0.9, z)
         look.current.yaw = yaw
         look.current.pitch = pitch
       },

@@ -4,7 +4,7 @@ import { useGLTF } from '@react-three/drei'
 import * as THREE from 'three'
 
 export interface Placement {
-  x: number; z: number
+  x: number; y: number; z: number // y = ground height (terrain.ts)
   scale: number; rot: number
 }
 
@@ -61,7 +61,7 @@ export function Scatter({ url, lodUrl, items, castShadow = false }: { url: strin
     const instancedFor = (geo: THREE.BufferGeometry, mat: THREE.Material | THREE.Material[], local: THREE.Matrix4, list: Placement[]) => {
       const inst = new THREE.InstancedMesh(geo, mat, list.length)
       list.forEach((it, i) => {
-        m.compose(new THREE.Vector3(it.x, 0, it.z), q.setFromAxisAngle(up, it.rot), new THREE.Vector3().setScalar(it.scale))
+        m.compose(new THREE.Vector3(it.x, it.y, it.z), q.setFromAxisAngle(up, it.rot), new THREE.Vector3().setScalar(it.scale))
         inst.setMatrixAt(i, m.multiply(local))
       })
       inst.instanceMatrix.needsUpdate = true
@@ -73,7 +73,7 @@ export function Scatter({ url, lodUrl, items, castShadow = false }: { url: strin
     }
 
     const chunks = [...cells.values()].map((list) => {
-      const center = new THREE.Vector3(list.reduce((s, i) => s + i.x, 0) / list.length, 0, list.reduce((s, i) => s + i.z, 0) / list.length)
+      const center = new THREE.Vector3(list.reduce((s, i) => s + i.x, 0) / list.length, list.reduce((s, i) => s + i.y, 0) / list.length, list.reduce((s, i) => s + i.z, 0) / list.length)
       const full = parts.map((p) => instancedFor(p.mesh.geometry, p.mesh.material, p.local, list))
       const lod = lodParts?.map((p, i) => instancedFor(p.mesh.geometry, parts[i].mesh.material, p.local, list)) ?? []
       for (const l of lod) l.visible = false

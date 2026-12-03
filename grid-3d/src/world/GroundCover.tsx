@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
+import { heightAt } from './terrain'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { scatter } from './Forest'
 import { seeded } from './random'
@@ -95,7 +96,7 @@ export function GroundCover() {
     const mushrooms = instanced(mushroomGeometry(), shroomMat, shrooms.length, (i, m, c) => {
       const s = shrooms[i]
       _e.set((rand() - 0.5) * 0.25, s.r, (rand() - 0.5) * 0.25)
-      m.compose(_p.set(s.x, 0, s.z), _q.setFromEuler(_e), _s.setScalar(s.s))
+      m.compose(_p.set(s.x, heightAt(s.x, s.z), s.z), _q.setFromEuler(_e), _s.setScalar(s.s))
       c.set(s.c)
     })
 
@@ -105,7 +106,7 @@ export function GroundCover() {
     const pebbles = instanced(pebbleGeometry(), pebbleMat, pebbleSpots.length, (i, m, c) => {
       const p = pebbleSpots[i]
       _e.set(rand() * 0.4, p.rot, rand() * 0.4)
-      m.compose(_p.set(p.x, p.scale * 0.15, p.z), _q.setFromEuler(_e), _s.set(p.scale * (0.8 + rand() * 0.5), p.scale, p.scale))
+      m.compose(_p.set(p.x, p.y + 0.3 + p.scale * 0.15, p.z), _q.setFromEuler(_e), _s.set(p.scale * (0.8 + rand() * 0.5), p.scale, p.scale))
       c.setHSL(0.08 + rand() * 0.05, 0.05 + rand() * 0.08, 0.22 + rand() * 0.2)
     }, true)
 
@@ -115,7 +116,7 @@ export function GroundCover() {
     const leaves = instanced(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), leafMat, leafSpots.length, (i, m, c) => {
       const l = leafSpots[i]
       _e.set((rand() - 0.5) * 0.3, l.rot, (rand() - 0.5) * 0.3)
-      m.compose(_p.set(l.x, 0.012 + rand() * 0.01, l.z), _q.setFromEuler(_e), _s.set(l.scale * 0.6, 1, l.scale))
+      m.compose(_p.set(l.x, l.y + 0.3 + 0.012 + rand() * 0.01, l.z), _q.setFromEuler(_e), _s.set(l.scale * 0.6, 1, l.scale))
       c.set(LEAF_COLORS[Math.floor(rand() * LEAF_COLORS.length)])
     })
 

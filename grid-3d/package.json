@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "check": "npx tsx src/net/interp.check.ts",
+    "check": "npx tsx src/net/interp.check.ts && npx tsx src/world/terrain.check.ts",
     "relay:dev": "npx wrangler@4 dev -c worker/wrangler.toml",
     "relay:deploy": "npx wrangler@4 deploy -c worker/wrangler.toml"
   },
