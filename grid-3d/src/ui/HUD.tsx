@@ -94,6 +94,7 @@ function Scoreboard() {
   const teams = match?.mode === 'teams'
   const sorted = [...roster].sort((a, b) => (teams ? a.team - b.team : 0) || b.points - a.points || b.kills - a.kills || a.deaths - b.deaths)
   const myTeam = roster.find((p) => p.id === net.id)?.team ?? -1
+  const ownerId = useGameStore((s) => s.ownerId)
   return (
     <section className="panel hud__mission">
       <div className="panel__title scoreboard__head">
@@ -113,10 +114,11 @@ function Scoreboard() {
         <thead><tr><th>Player</th><th>PTS</th><th>K</th><th>D</th></tr></thead>
         <tbody>
           {sorted.map((p) => (
-            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td style={teams && p.team >= 0 ? { borderLeft: `3px solid ${TEAMS.colors[p.team]}`, paddingLeft: 6 } : undefined}>{p.name}{p.streak >= BOUNTY.streak && <span className="streak"> ☠{p.streak}</span>}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
+            <tr key={p.id} className={p.id === net.id ? 'is-me' : ''}><td style={teams && p.team >= 0 ? { borderLeft: `3px solid ${TEAMS.colors[p.team]}`, paddingLeft: 6 } : undefined}>{p.id === ownerId && <span className="host-crown" title="Room host">♛ </span>}{p.name}{p.streak >= BOUNTY.streak && <span className="streak"> ☠{p.streak}</span>}</td><td>{p.points}</td><td>{p.kills}</td><td>{p.deaths}</td></tr>
           ))}
         </tbody>
       </table>
+      {ownerId === net.id && <div className="killfeed host-hint">You are the host · Esc for host controls</div>}
       {feed.map((f) => <div key={f.id} className="killfeed">{f.text}</div>)}
     </section>
   )

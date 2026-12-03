@@ -56,6 +56,12 @@ export interface MapEvent {
   endAt: number
 }
 
+/** Room settings the host controls (relay-side). */
+export interface RoomSettings {
+  mode: 'auto' | 'ffa' | 'teams'
+  minutes: number // 0 = default length
+}
+
 /** One player in the online room (from the server). */
 export interface RosterEntry {
   id: number
@@ -96,6 +102,9 @@ interface GameState extends HudSync {
   online: boolean
   setOnline: (online: boolean) => void
   roster: RosterEntry[]
+  ownerId: number // the room host (first to join)
+  roomSettings: RoomSettings
+  setRoom: (ownerId: number, roomSettings: RoomSettings) => void
   match: MatchState | null
   event: MapEvent | null
   setEvent: (event: MapEvent | null) => void
@@ -180,6 +189,9 @@ export const useGameStore = create<GameState>()((set, get) => ({
   setEvent: (event) => set({ event }),
   roster: [],
   setRoster: (roster) => set({ roster }),
+  ownerId: 0,
+  roomSettings: { mode: 'auto', minutes: 0 },
+  setRoom: (ownerId, roomSettings) => set({ ownerId, roomSettings }),
   feed: [],
   pushFeed: (text) => set((s) => ({ feed: [...s.feed.slice(-3), { id: performance.now(), text }] })),
   killedBy: '',

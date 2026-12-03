@@ -54,7 +54,20 @@ export class Room extends DurableObject {
 
   async sendRoster() {
     const match = await this.ctx.storage.get('match')
-    this.toAll(JSON.stringify({ t: 'roster', players: this.players().map(([, p]) => p), teamPoints: match?.teamPoints }))
+    const settings = await this.settings()
+    this.toAll(JSON.stringify({ t: 'roster', players: this.players().map(([, p]) => p), teamPoints: match?.teamPoints, owner: this.ownerId(), settings }))
+  }
+
+  /** The room owner: whoever has been connected longest (the first to join; passes on when they leave). */
+  ownerId() {
+    let best = null
+    for (const [, p] of this.players()) if (!best || p.joinedAt < best.joinedAt || (p.joinedAt === best.joinedAt && p.id < best.id)) best = p
+    return best?.id ?? 0
+  }
+
+  /** Host settings: mode 'auto' (alternate FFA/teams) | 'ffa' | 'teams', match length in minutes (0 = default). */
+  async settings() {
+    return (await this.ctx.storage.get('settings')) ?? { mode: 'auto', minutes: 0 }
   }
 
   /** Team for someone joining mid-match: the smaller side. */
@@ -75,9 +88,13 @@ export class Room extends DurableObject {
     const prev = await this.ctx.storage.get('match')
     const now = Date.now()
     const players = this.players()
-    const mode = prev?.mode !== 'teams' && players.length >= TEAMS_MIN_PLAYERS ? 'teams' : 'ffa'
+    const set = await this.settings()
+    const mode = set.mode === 'auto'
+      ? (prev?.mode !== 'teams' && players.length >= TEAMS_MIN_PLAYERS ? 'teams' : 'ffa')
+      : set.mode === 'teams' && players.length >= 2 ? 'teams' : 'ffa'
+    const matchMs = set.minutes > 0 ? set.minutes * 60000 : rules(this.env).matchMs
     const match = {
-      id: (prev?.id ?? 0) + 1, mode, startAt: now, endsAt: now + rules(this.env).matchMs, over: false, winner: null,
+      id: (prev?.id ?? 0) + 1, mode, startAt: now, endsAt: now + matchMs, over: false, winner: null,
       teamPoints: [0, 0],
       event: null,
       nextEventAt: now + rules(this.env).eventEveryMs,
@@ -173,6 +190,7 @@ export class Room extends DurableObject {
         streak: 0,
         team: -1,
         lastScore: 0,
+        joinedAt: Date.now(),
       }
       ws.serializeAttachment(p)
       let match = await this.ctx.storage.get('match')
@@ -183,6 +201,13 @@ export class Room extends DurableObject {
     }
 
     m.from = me.id
+    if (m.t === 'character') { // switching fighter (the client offers this while dead)
+      if (!CHARACTERS.includes(m.character)) return
+      me.character = m.character
+      ws.serializeAttachment(me)
+      return await this.sendRoster()
+    }
+    if (m.t === 'host') return this.hostCommand(ws, me, m)
     if (m.t === 'hit') {
       for (const [w, p] of this.players()) if (p.id === m.to) w.send(JSON.stringify(m))
       return
@@ -237,6 +262,49 @@ export class Room extends DurableObject {
       return await this.sendRoster()
     }
     this.toAll(JSON.stringify(m), ws)
+  }
+
+  // ---- Host controls (only the room owner)
+
+  async hostCommand(ws, me, m) {
+    if (me.id !== this.ownerId()) return
+    const target = this.players().find(([, p]) => p.id === m.id)
+    let match = await this.ctx.storage.get('match')
+    switch (m.op) {
+      case 'settings': {
+        const set = await this.settings()
+        if (['auto', 'ffa', 'teams'].includes(m.mode)) set.mode = m.mode
+        if ([0, 3, 5, 10, 15].includes(m.minutes)) set.minutes = m.minutes
+        await this.ctx.storage.put('settings', set)
+        break
+      }
+      case 'team': // move a player to red (0) or blue (1)
+        if (!target || match?.mode !== 'teams' || ![0, 1].includes(m.team)) return
+        target[1].team = m.team
+        target[0].serializeAttachment(target[1])
+        break
+      case 'shuffle': {
+        if (match?.mode !== 'teams') return
+        const list = this.players().sort(() => Math.random() - 0.5)
+        list.forEach(([w, p], i) => { p.team = i % 2; w.serializeAttachment(p) })
+        break
+      }
+      case 'restart': // start a fresh match right now with the current settings
+        match = await this.startMatch()
+        this.toAll(JSON.stringify({ t: 'matchStart', match, now: Date.now() }))
+        break
+      case 'end':
+        if (match && !match.over) await this.endMatch(match)
+        break
+      case 'kick':
+        if (!target || target[1].id === me.id) return
+        try { target[0].close(4004, 'Removed by the host') } catch { /* gone */ }
+        this.toAll(JSON.stringify({ t: 'leave', from: target[1].id }))
+        break
+      default:
+        return
+    }
+    await this.sendRoster()
   }
 
   webSocketClose(ws) {

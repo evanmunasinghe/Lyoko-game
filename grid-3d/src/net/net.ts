@@ -33,6 +33,12 @@ export const net = {
   remotes: new Map<number, Remote>(),
   relics: [] as { kind: RelicKind; readyAt: number }[], // readyAt in local Date.now() ms
   bossHp: 0, // event boss, from the relay
+  lastError: '', // why we were dropped (e.g. removed by the host), shown on the menu
+}
+
+/** Host-only room commands (the relay ignores them from anyone else). */
+export function hostCommand(op: 'settings' | 'team' | 'shuffle' | 'restart' | 'end' | 'kick', extra: object = {}): void {
+  send({ t: 'host', op, ...extra })
 }
 
 export function send(m: object): void {
@@ -69,7 +75,10 @@ export function connect(name: string, character: CharacterId, password: string):
       const wasOnline = net.online
       disconnect()
       if (!wasOnline) reject(new Error(e.reason || 'Could not reach the server'))
-      else useGameStore.getState().setPhase('menu')
+      else {
+        net.lastError = e.reason || 'Disconnected from the server'
+        useGameStore.getState().setPhase('menu')
+      }
     }
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data)
@@ -118,6 +127,7 @@ function onMessage(m: any): void {
   switch (m.t) {
     case 'roster':
       store.setRoster(m.players as RosterEntry[])
+      if (m.owner) store.setRoom(m.owner, m.settings ?? store.roomSettings)
       if (m.teamPoints && store.match) store.setMatch({ ...store.match, teamPoints: m.teamPoints })
       for (const id of net.remotes.keys()) if (!m.players.some((p: RosterEntry) => p.id === id)) net.remotes.delete(id)
       break

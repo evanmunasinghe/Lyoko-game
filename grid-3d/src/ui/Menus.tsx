@@ -2,20 +2,34 @@ import { useGameStore } from '../store/gameStore'
 import { useEffect, useState, type FormEvent } from 'react'
 import { lockPointer, unlockPointer } from '../input/pointerLock'
 import { ControlsList } from './ControlsList'
-import { CHARACTERS, PVP, type CharacterId } from '../game/config'
-import { connect, net } from '../net/net'
+import { CHARACTERS, PVP, TEAMS, type CharacterId } from '../game/config'
+import { connect, hostCommand, net, send } from '../net/net'
 import { clock, useSecondTick } from './HUD'
 
-function CharacterSelect() {
+const IDS = Object.keys(CHARACTERS) as CharacterId[]
+
+/** `hotkeys`: number keys 1-3 pick too (the death screens keep the mouse locked to the game). */
+function CharacterSelect({ hotkeys = false }: { hotkeys?: boolean }) {
   const character = useGameStore((s) => s.character)
   const setCharacter = useGameStore((s) => s.setCharacter)
+  const pick = (id: CharacterId) => {
+    if (id === useGameStore.getState().character) return
+    setCharacter(id)
+    if (net.online) send({ t: 'character', character: id }) // switching between lives
+  }
+  useEffect(() => {
+    if (!hotkeys) return
+    const onKey = (e: KeyboardEvent) => { const id = IDS[Number(e.key) - 1]; if (id) pick(id) }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [hotkeys])
   return (
-    <div className="char-select">
-      {(Object.keys(CHARACTERS) as CharacterId[]).map((id) => {
+    <div className={`char-select ${hotkeys ? 'char-select--compact' : ''}`}>
+      {IDS.map((id, i) => {
         const c = CHARACTERS[id]
         return (
-          <button key={id} className={`char-card char-card--${id} ${character === id ? 'is-selected' : ''}`} onClick={() => setCharacter(id)}>
-            <b>{c.name}</b>
+          <button key={id} className={`char-card char-card--${id} ${character === id ? 'is-selected' : ''}`} onClick={() => pick(id)}>
+            <b>{hotkeys && <kbd>{i + 1}</kbd>} {c.name}</b>
             <small>{c.title}</small>
             <ul>{c.blurb.map((l) => <li key={l}>{l}</li>)}</ul>
           </button>
@@ -50,7 +64,7 @@ function OnlineJoin() {
   const character = useGameStore((s) => s.character)
   const [name, setName] = useState(() => saved('grid.name'))
   const [password, setPassword] = useState('')
-  const [status, setStatus] = useState('')
+  const [status, setStatus] = useState(() => { const e = net.lastError; net.lastError = ''; return e })
   const join = async (e: FormEvent) => {
     e.preventDefault()
     save('grid.name', name)
@@ -118,20 +132,67 @@ export function MainMenu() {
   )
 }
 
+/** Room owner only: game mode, match length, teams, restart/end, remove players. */
+function HostPanel() {
+  const roster = useGameStore((s) => s.roster)
+  const settings = useGameStore((s) => s.roomSettings)
+  const match = useGameStore((s) => s.match)
+  const teams = match?.mode === 'teams'
+  const modes = [['auto', 'Auto'], ['ffa', 'Free-for-all'], ['teams', 'Red vs Blue']] as const
+  const lengths = [[0, 'Default'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [15, '15 min']] as const
+  return (
+    <section className="host-panel">
+      <h2>♛ Host controls</h2>
+      <div className="host-row">
+        <span>Mode</span>
+        <div className="seg">{modes.map(([v, l]) => (
+          <button key={v} className={settings.mode === v ? 'is-on' : ''} onClick={() => hostCommand('settings', { mode: v })}>{l}</button>
+        ))}</div>
+      </div>
+      <div className="host-row">
+        <span>Length</span>
+        <div className="seg">{lengths.map(([v, l]) => (
+          <button key={v} className={settings.minutes === v ? 'is-on' : ''} onClick={() => hostCommand('settings', { minutes: v })}>{l}</button>
+        ))}</div>
+      </div>
+      <small className="host-note">Mode and length apply from the next match. Now playing: {teams ? 'Red vs Blue' : 'free-for-all'}.</small>
+      <div className="host-actions">
+        <button className="btn" onClick={() => hostCommand('restart')}>Start new match now</button>
+        <button className="btn btn--ghost" onClick={() => hostCommand('end')}>End match</button>
+        {teams && <button className="btn btn--ghost" onClick={() => hostCommand('shuffle')}>Shuffle teams</button>}
+      </div>
+      <h2>Players</h2>
+      <ul className="host-players">
+        {roster.map((p) => (
+          <li key={p.id}>
+            <span>{p.id === net.id ? '♛ ' : ''}{p.name} <small>{CHARACTERS[p.character].name}</small></span>
+            {teams && TEAMS.names.map((n, t) => (
+              <button key={n} className={`team-btn ${p.team === t ? 'is-on' : ''}`} style={{ ['--c' as string]: TEAMS.colors[t] }} onClick={() => hostCommand('team', { id: p.id, team: t })}>{n}</button>
+            ))}
+            {p.id !== net.id && <button className="team-btn kick" onClick={() => hostCommand('kick', { id: p.id })}>Remove</button>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 export function PauseMenu() {
   const setPhase = useGameStore((s) => s.setPhase)
   const restart = useGameStore((s) => s.restart)
   const resume = () => { setPhase('playing'); lockPointer() }
   const restartRun = () => { restart(); lockPointer() }
   const online = useGameStore((s) => s.online)
+  const isHost = useGameStore((s) => s.online && s.ownerId === net.id)
 
   return (
     <div className="overlay">
-      <div className="panel menu">
+      <div className={`panel menu ${isHost ? 'menu--wide' : ''}`}>
         <h1>PAUSED</h1>
         {online && <p className="menu__tag">Online: the match keeps running while you're paused.</p>}
         <button className="btn" onClick={resume} autoFocus>Resume</button>
         {!online && <button className="btn btn--ghost" onClick={restartRun}>Restart sector</button>}
+        {isHost && <HostPanel />}
         <QualityToggle />
         <MuteToggle />
         <button className="btn btn--ghost" onClick={() => setPhase('menu')}>Main menu</button>
@@ -162,6 +223,8 @@ export function MatchEndOverlay() {
             ))}
           </tbody>
         </table>
+        <h2>Fighter for the next match: press 1 · 2 · 3</h2>
+        <CharacterSelect hotkeys />
       </div>
     </div>
   )
@@ -180,6 +243,8 @@ export function RespawnOverlay() {
       <div className="panel menu">
         <h1 className="menu__danger">ELIMINATED</h1>
         <p className="menu__tag">by {killedBy || 'the grid'} · respawning in {PVP.respawn}s</p>
+        <h2>Switch fighter: press 1 · 2 · 3</h2>
+        <CharacterSelect hotkeys />
       </div>
     </div>
   )
