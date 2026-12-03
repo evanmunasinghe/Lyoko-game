@@ -5,6 +5,8 @@
 **A dark-horror 3D arena brawler that runs in your browser.**
 *The forest is cursed. The Hungry One is waking. Only one of you walks out.*
 
+### [▶ Play it in your browser](https://lyoko-game.esmunasinghe.workers.dev/)
+
 ![React Three Fiber](https://img.shields.io/badge/React_Three_Fiber-000?logo=threedotjs&logoColor=white)
 ![Rapier](https://img.shields.io/badge/Rapier-physics-c0145a)
 ![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Durable_Objects-f38020?logo=cloudflare&logoColor=white)
@@ -110,6 +112,37 @@ Other commands:
 ## ✏️ Tuning
 
 Fighter stats, relics, events, boss values and score limits are all in **`src/game/config.ts`**. The relay's own limits can be overridden with environment variables: `MATCH_SECONDS`, `SCORE_LIMIT`, `TEAM_SCORE_LIMIT`, `EVENT_EVERY_SECONDS` and `EVENT_SECONDS`.
+
+## 🤝 Contributing
+
+This is a for-fun project, and anyone is welcome to help: developers, designers, artists, sound people and players. You don't need any experience, and there are no deadlines.
+
+**Ways to help**
+
+- 🗡️ **Fighters and abilities:** design a new fighter, or a new move for one that already exists.
+- 👹 **Bosses and events:** create a new map event or a new boss fight.
+- 🌲 **World and effects:** add new places to the map, structures, particles or lighting.
+- 🔊 **Sound and music:** sound effects are in `src/audio/sfx.ts`. The game has no music yet.
+- ⚖️ **Balance and testing:** play matches and report what feels too strong, too weak or broken.
+- 🌐 **Multiplayer:** improve the networking, or make the relay harder to cheat.
+
+Not ready to write code? Open an issue with an idea or a bug report. That helps too.
+
+**Getting started**
+
+1. Fork the repo and clone your fork.
+2. Go into the game folder with `cd grid-3d`, then follow the steps in **Run it locally** above.
+3. Create a branch from `dev`: `git checkout -b my-change dev`.
+4. Make your change, then run `npm run build` and `npm run check`. Both must pass.
+5. Open a pull request into **`dev`**, not `main`, because pushing to `main` puts changes live. Add a screenshot or a short clip if your change is something people can see.
+
+**Tips**
+
+- Most numbers that affect gameplay are in `src/game/config.ts`. It's a good place to start.
+- If you change `src/net/` or `worker/`, the browser game and the relay have to change together. Mention it in your PR so the relay gets redeployed when the change is merged.
+- Keep changes small and focused. Several small PRs are easier to review than one big one.
+
+Questions? Open an issue, or message the maintainer on LinkedIn.
 
 ---
 
