@@ -7,7 +7,7 @@ import { press } from '../input/touch'
 // Phone controls: left half = floating joystick (→ WASD), right half = drag to look,
 // buttons = the character's abilities (→ the same mouse/key codes desktop uses).
 
-const CODE: Record<string, string> = { LMB: 'Mouse0', RMB: 'Mouse2', Q: 'KeyQ', Shift: 'ShiftLeft' }
+const CODE: Record<string, string> = { LMB: 'Mouse0', RMB: 'Mouse2', Q: 'KeyQ', Shift: 'ShiftLeft', Space: 'Space' }
 const STICK = 56 // px of travel for a full push
 const DEAD = 12
 const DIAG = 0.38 // sin(22.5°): 8-way sectors
@@ -76,7 +76,7 @@ export function TouchControls() {
   const slots = CHARACTERS[character].slots
   const buttons: [string, string][] = slots.map(([, key, name]) => [CODE[key], name])
   if (!slots.some(([, key]) => key === 'Shift')) buttons.push(['ShiftLeft', 'Sprint'])
-  buttons.push(['Space', 'Jump'])
+  if (!slots.some(([, key]) => key === 'Space')) buttons.push(['Space', 'Jump']) // Nethmi's Wings button jumps too
   if (tower) buttons.push(['KeyE', 'Capture'])
 
   const hold = (code: string) => ({

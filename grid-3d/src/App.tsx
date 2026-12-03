@@ -57,7 +57,8 @@ export default function App() {
             <World />
             {/* key remounts the player on restart, resetting all its refs. */}
             <Player key={`${character}${runId}`} character={character} />
-            {character === 'kaito' ? <Clones key={`c${runId}`} /> : <Darts />}
+            {character === 'kaito' && <Clones key={`c${runId}`} />}
+            <Darts /> {/* always: other players' darts and bolts show for everyone */}
             {online ? <><RemotePlayers /><Relics /><CursedZone /><Boss /></> : <Enemies key={`e${runId}`} />}
             <Particles />
             <DamageNumbers />

@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
 import { BruteModel } from '../characters/BruteModel'
+import { NethmiModel } from '../characters/NethmiModel'
 import type { CharacterModelProps } from '../characters/types'
 import { useGameStore, type RosterEntry } from '../store/gameStore'
 import { net, remote, sampleRemote } from '../net/net'
@@ -15,7 +16,7 @@ import { useCastShadow } from '../world/shadows'
 import { radialTexture } from '../world/glow'
 import { BOUNTY, PLAYER, TEAMS, type CharacterId } from './config'
 
-const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel, brute: BruteModel }
+const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel, brute: BruteModel, mage: NethmiModel }
 const FOOT = -(PLAYER.capsuleHalfHeight + PLAYER.capsuleRadius)
 const PILLAR_H = 70
 // Hunted players: a red pillar of light above them, seen across the forest.

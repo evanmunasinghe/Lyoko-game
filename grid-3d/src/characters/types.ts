@@ -20,6 +20,9 @@ export interface AnimState {
   // Bhima only:
   slam: number // Ground Slam progress 0..1, or -1
   charge: boolean
+  // Nethmi only:
+  fly: boolean // flapping the wings
+  cast: number // Charm cast progress 0..1, or -1
 }
 
 export interface CharacterModelProps {
@@ -28,4 +31,4 @@ export interface CharacterModelProps {
   variant?: 'default' | 'clone'
 }
 
-export const newAnimState = (): AnimState => ({ state: 'idle', speed: 0, attack: -1, combo: 0, dodge: -1, aim: -1, aimPitch: 0, shield: false, flip: -1, slam: -1, charge: false })
+export const newAnimState = (): AnimState => ({ state: 'idle', speed: 0, attack: -1, combo: 0, dodge: -1, aim: -1, aimPitch: 0, shield: false, flip: -1, slam: -1, charge: false, fly: false, cast: -1 })

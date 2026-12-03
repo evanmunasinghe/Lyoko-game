@@ -8,11 +8,12 @@ import { useGameStore, type HudSync } from '../store/gameStore'
 import { KaitoModel } from '../characters/KaitoModel'
 import { VesperModel } from '../characters/VesperModel'
 import { BruteModel } from '../characters/BruteModel'
+import { NethmiModel } from '../characters/NethmiModel'
 import { newAnimState, type AnimState, type CharacterModelProps } from '../characters/types'
 import { useThirdPersonCamera } from './useThirdPersonCamera'
-import { ABILITY, ARENA, BRUTE, COMBO, MAP, PLAYER, PVP, RELICS, SPAWN, VESPER, type CharacterId } from './config'
+import { ABILITY, ARENA, BRUTE, COMBO, MAGE, MAP, PLAYER, PVP, RELICS, SPAWN, VESPER, type CharacterId } from './config'
 import { enemies, enemyClones, net, send, sendCloneHit, sendHit, sendState } from '../net/net'
-import { fireDart, resetDarts } from './Darts'
+import { fireDart, resetDarts, type ShotKind } from './Darts'
 import { activeBuff, ATTACKER, gameDt, runtime } from './runtime'
 import { damageEnemy, strike } from './combat'
 import { burst, emit, FX_COLORS } from './fx'
@@ -62,6 +63,10 @@ interface AbilityTimers {
   chargeCD: number
   chargeId: number // swing id for the charge's single hit
   chargeDir: THREE.Vector3
+  // Nethmi
+  charmCD: number
+  castT: number // time since Charm was cast; Infinity = not casting
+  flying: boolean
 }
 
 const SLAM_TIME = BRUTE.slam.windup + BRUTE.slam.recover
@@ -86,6 +91,18 @@ function hudSnapshot(a: AbilityTimers, character: CharacterId): HudSync {
         punch: { active: a.swingT < CB[a.combo].duration, cooldown: round2(a.katanaCD / BRUTE.comboRest), label: a.swingT < CB[a.combo].duration ? `PUNCH ${a.combo + 1}` : 'READY' },
         slam: { active: slamming, cooldown: slamming ? 0 : round2(a.slamCD / BRUTE.slam.cooldown), label: slamming ? 'SLAM' : a.slamCD > 0 ? `${Math.ceil(a.slamCD)}s` : e < BRUTE.slam.cost ? 'NO ENERGY' : 'READY' },
         charge: { active: charging, cooldown: charging ? 0 : round2(a.chargeCD / BRUTE.charge.cooldown), label: charging ? 'CHARGING' : a.chargeCD > 0 ? `${Math.ceil(a.chargeCD)}s` : e < BRUTE.charge.cost ? 'NO ENERGY' : 'READY' },
+      },
+    }
+  }
+  if (character === 'mage') {
+    const M = MAGE, casting = a.castT < M.charm.castTime
+    return {
+      energy: Math.round(e),
+      sprinting: runtime.sprinting,
+      abilities: {
+        bolts: { active: a.aimHold > 0, cooldown: 0, label: e < M.boltCost ? 'NO ENERGY' : a.aimHold > 0 ? 'CASTING' : 'READY' },
+        charm: { active: casting, cooldown: casting ? 0 : round2(a.charmCD / M.charm.cooldown), label: casting ? 'CHARM' : a.charmCD > 0 ? `${Math.ceil(a.charmCD)}s` : e < M.charm.cost ? 'NO ENERGY' : 'READY' },
+        wings: { active: a.flying, cooldown: 0, label: a.flying ? 'FLYING' : e <= M.fly.minEnergy ? 'NO ENERGY' : 'HOLD' },
       },
     }
   }
@@ -139,7 +156,7 @@ interface PlayerProps {
   character: CharacterId
 }
 
-const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel, brute: BruteModel }
+const MODELS: Record<CharacterId, ComponentType<CharacterModelProps>> = { kaito: KaitoModel, vesper: VesperModel, brute: BruteModel, mage: NethmiModel }
 
 /**
  * Player controller: input → velocity on a dynamic capsule body, plus the
@@ -150,6 +167,7 @@ export function Player({ character }: PlayerProps) {
   const vesper = character === 'vesper'
   const brute = character === 'brute'
   const kaito = character === 'kaito'
+  const mage = character === 'mage'
   const CB = brute ? BRUTE.combo : COMBO // melee combo: katana cuts or gauntlet punches
   const camera = useThree((st) => st.camera)
   const gl = useThree((st) => st.gl)
@@ -165,6 +183,7 @@ export function Player({ character }: PlayerProps) {
     sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0, netTimer: 0, splashT: 0,
     fireCD: 0, aimHold: 0, airJumps: 1, flipT: Infinity, climbing: false, mantleT: 0,
     slamT: Infinity, slamCD: 0, chargeT: Infinity, chargeCD: 0, chargeId: 0, chargeDir: new THREE.Vector3(),
+    charmCD: 0, castT: Infinity, flying: false,
   })
   // Online: spread players over a few spawn points.
   const spawn = useMemo(() => (net.online ? PVP.spawns[Math.floor(Math.random() * PVP.spawns.length)] : SPAWN), [])
@@ -191,6 +210,7 @@ export function Player({ character }: PlayerProps) {
     runtime.tower.state = 'active'
     runtime.tower.progress = 0
     runtime.player.shield = false
+    runtime.player.charm.until = 0
     resetDarts()
     sfx.respawn()
     return () => sfx.shield(false)
@@ -224,6 +244,13 @@ export function Player({ character }: PlayerProps) {
     a.mantleT = Math.max(0, a.mantleT - dt)
     a.slamCD = Math.max(0, a.slamCD - dt)
     a.chargeCD = Math.max(0, a.chargeCD - dt)
+    a.charmCD = Math.max(0, a.charmCD - dt)
+    a.castT += dt
+
+    // Charmed by an enemy Nethmi (online): no attacks or abilities, and we drift toward her.
+    const charm = runtime.player.charm
+    const charmed = performance.now() < charm.until
+    if (charmed) for (const c of ['Mouse0', 'Mouse2', 'KeyQ']) { k.pressed.delete(c); k.held.delete(c) }
 
     // Camera-relative input
     const { yaw } = look.current
@@ -232,6 +259,11 @@ export function Player({ character }: PlayerProps) {
     move.set(0, 0, 0)
       .addScaledVector(fwd, axis(k, 'KeyW', 'KeyS'))
       .addScaledVector(right, axis(k, 'KeyD', 'KeyA'))
+    const caster = charmed ? net.remotes.get(charm.from) : undefined
+    if (caster && !caster.dead) {
+      const dx = caster.pos.x - runtime.player.pos.x, dz = caster.pos.z - runtime.player.pos.z, d = Math.hypot(dx, dz)
+      if (d > 1.5) { if (move.lengthSq() > 0) move.normalize(); move.multiplyScalar(1 - MAGE.charm.pull).add(tmp.set(dx / d * MAGE.charm.pull, 0, dz / d * MAGE.charm.pull)) }
+    }
     const moving = move.lengthSq() > 0
     if (moving) move.normalize()
 
@@ -334,7 +366,7 @@ export function Player({ character }: PlayerProps) {
         emit(tmp, tmp2, 0.5, FX_COLORS.spark, 0.12, 3)
       }
       for (const e of runtime.enemies) {
-        if (!e.alive) continue
+        if (!e.alive || e.charm > 0) continue
         const dx = e.pos.x - pos.x, dz = e.pos.z - pos.z, d = Math.hypot(dx, dz)
         if (d > R + (e.radius ?? 0) || Math.abs(e.pos.y - pos.y) > 3 + (e.radius ?? 0)) continue
         damageEnemy(e, atkS, d > 0.01 ? dx / d : 0, d > 0.01 ? dz / d : 1)
@@ -351,7 +383,7 @@ export function Player({ character }: PlayerProps) {
 
     const atk = CB[a.combo]
     let attacking = a.swingT < atk.duration
-    if (!vesper && !slamming && !charging && pressed('Mouse0') && !dodging) {
+    if (!vesper && !mage && !slamming && !charging && pressed('Mouse0') && !dodging) {
       if (attacking) { if (a.swingT / atk.duration >= K.comboWindow) a.buffered = true }
       else if (a.katanaCD === 0) startAttack(0)
     }
@@ -388,28 +420,75 @@ export function Player({ character }: PlayerProps) {
       if (shielding !== runtime.player.shield) sfx.shield(shielding)
       runtime.player.shield = shielding
 
-      if (k.held.has('Mouse0') && !shielding && a.fireCD === 0 && runtime.energy >= V.dartCost) {
-        runtime.energy -= V.dartCost
-        a.regenDelay = E.regenDelay
-        a.fireCD = V.fireRate
-        a.aimHold = 0.5
-        // Aim through the crosshair: first thing the camera ray hits, else far out along it.
-        camera.getWorldDirection(aimDir)
-        const c = camera.position
-        aimRay.origin.x = c.x; aimRay.origin.y = c.y; aimRay.origin.z = c.z
-        aimRay.dir.x = aimDir.x; aimRay.dir.y = aimDir.y; aimRay.dir.z = aimDir.z
-        const hit = world.castRay(aimRay, V.aimRange, true, undefined, undefined, undefined, b)
-        tmp2.copy(c).addScaledVector(aimDir, hit ? hit.timeOfImpact : V.aimRange)
-        facing.current = Math.atan2(aimDir.x, aimDir.z)
-        // Right wrist: ahead and to the +X side of the facing, at chest height.
-        const f = facing.current
-        tmp.set(t.x + Math.sin(f) * 0.45 - Math.cos(f) * 0.22, t.y + 0.45, t.z + Math.cos(f) * 0.45 + Math.sin(f) * 0.22)
-        fireDart(tmp, tmp2)
-        sfx.dart()
-        if (net.online) send({ t: 'dart', a: tmp.toArray(), b: tmp2.toArray() })
-        anim.current.aim = 1
-        anim.current.aimPitch = Math.asin(THREE.MathUtils.clamp(tmp2.sub(tmp).normalize().y, -1, 1))
+      if (k.held.has('Mouse0') && !shielding && a.fireCD === 0 && runtime.energy >= V.dartCost) shoot('dart', V.dartCost, V.fireRate)
+    }
+
+    // --- Nethmi: arcane bolts (hold left click) and Charm (Q).
+    if (mage) {
+      if (k.held.has('Mouse0') && a.fireCD === 0 && runtime.energy >= MAGE.boltCost) shoot('bolt', MAGE.boltCost, MAGE.fireRate)
+      if (pressed('KeyQ') && a.charmCD === 0 && runtime.energy >= MAGE.charm.cost) castCharm()
+    }
+
+    /** Fire a dart or bolt through the crosshair, from the right wrist / staff. */
+    function shoot(kind: ShotKind, cost: number, rate: number) {
+      runtime.energy -= cost
+      a.regenDelay = E.regenDelay
+      a.fireCD = rate
+      a.aimHold = 0.5
+      // Aim through the crosshair: first thing the camera ray hits, else far out along it.
+      camera.getWorldDirection(aimDir)
+      const c = camera.position
+      aimRay.origin.x = c.x; aimRay.origin.y = c.y; aimRay.origin.z = c.z
+      aimRay.dir.x = aimDir.x; aimRay.dir.y = aimDir.y; aimRay.dir.z = aimDir.z
+      const hit = world.castRay(aimRay, V.aimRange, true, undefined, undefined, undefined, b ?? undefined)
+      tmp2.copy(c).addScaledVector(aimDir, hit ? hit.timeOfImpact : V.aimRange)
+      facing.current = Math.atan2(aimDir.x, aimDir.z)
+      // Right wrist: ahead and to the +X side of the facing, at chest height.
+      const f = facing.current
+      tmp.set(t.x + Math.sin(f) * 0.45 - Math.cos(f) * 0.22, t.y + 0.45, t.z + Math.cos(f) * 0.45 + Math.sin(f) * 0.22)
+      fireDart(tmp, tmp2, true, kind)
+      sfx.dart()
+      if (net.online) send({ t: 'dart', a: tmp.toArray(), b: tmp2.toArray(), k: kind })
+      anim.current.aim = 1
+      anim.current.aimPitch = Math.asin(THREE.MathUtils.clamp(tmp2.sub(tmp).normalize().y, -1, 1))
+    }
+
+    /** Charm: everything in a cone ahead. Drones fight for us; enemy players can't attack for a moment. */
+    function castCharm() {
+      const C = MAGE.charm
+      runtime.energy -= C.cost
+      a.regenDelay = E.regenDelay
+      a.charmCD = C.cooldown
+      a.castT = 0
+      a.swingT = Infinity
+      const f = facing.current = moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z)
+      const fx = Math.sin(f), fz = Math.cos(f), minDot = Math.cos(C.arc / 2)
+      const inCone = (p: THREE.Vector3) => {
+        const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz)
+        return d <= C.range && Math.abs(p.y - pos.y) < 4 && (d < 1e-3 || (dx * fx + dz * fz) / d >= minDot)
       }
+      let n = 0
+      for (const e of runtime.enemies) {
+        if (!e.alive || e.boss || !inCone(e.pos)) continue
+        e.charm = C.droneTime
+        e.mode = 'move'
+        e.stun = 0
+        burst(e.pos, FX_COLORS.charm, 20, 4)
+        n++
+      }
+      for (const r of enemies()) {
+        if (!inCone(r.pos)) continue
+        send({ t: 'charm', to: r.id, d: C.pvpTime })
+        burst(r.pos, FX_COLORS.charm, 20, 4)
+        n++
+      }
+      for (let i = 0; i < 24; i++) { // a fan of pink sparks along the cone
+        const ang = f + (Math.random() - 0.5) * C.arc
+        tmp2.set(Math.sin(ang) * C.range * 1.6, Math.random() * 1.5, Math.cos(ang) * C.range * 1.6)
+        emit(pos, tmp2, 0.6, FX_COLORS.charm, 0.1, 2)
+      }
+      sfx.shield(false)
+      if (n > 0) sfx.score()
     }
 
     // --- Movement
@@ -418,7 +497,7 @@ export function Player({ character }: PlayerProps) {
 
     // Attacks commit you: barely any steering, plus a step-in lunge during the cut.
     const wading = Math.hypot(t.x - MAP.pond.x, t.z - MAP.pond.z) < MAP.pond.r && t.y < 1.5
-    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : !kaito && (k.held.has('ShiftLeft') || k.held.has('ShiftRight')) ? S.normal : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1) * (brute ? BRUTE.speed : 1) * (slamming ? 0.05 : 1)
+    const speed = PLAYER.speed * (runtime.sprinting ? S.multiplier : !kaito && (k.held.has('ShiftLeft') || k.held.has('ShiftRight')) ? S.normal : 1) * (attacking ? 0.1 : 1) * (shielding ? V.shield.moveScale : 1) * (wading ? 0.6 : 1) * (activeBuff() === 'haste' ? RELICS.kinds.haste.speed! : 1) * (brute ? BRUTE.speed : 1) * (slamming ? 0.05 : 1) * (mage && !grounded ? MAGE.fly.airSpeed : 1)
     let pushX = 0, pushZ = 0
     if (attacking) {
       const cur = CB[a.combo]
@@ -472,6 +551,18 @@ export function Player({ character }: PlayerProps) {
       a.climbing = wall
       if (a.mantleT > 0) { fx = dirX * V.mantle.forward; fz = dirZ * V.mantle.forward }
     }
+    // Nethmi's wings: hold Space in the air to flap upward (drains energy); otherwise glide down slowly.
+    a.flying = false
+    if (mage && !grounded) {
+      const F = MAGE.fly
+      if (k.held.has('Space') && runtime.energy > F.minEnergy) {
+        a.flying = true
+        vy = THREE.MathUtils.lerp(vy, F.lift, 1 - Math.exp(-6 * dt))
+        runtime.energy = Math.max(0, runtime.energy - F.drain * dt)
+        a.regenDelay = E.regenDelay
+      } else vy = Math.max(vy, -F.glideFall)
+      if (t.y > heightAt(t.x, t.z) + F.maxHeight) vy = Math.min(vy, 0) // height cap: no hiding in the sky
+    }
     b.setLinvel({ x: fx, y: vy, z: fz }, true)
 
     // Arena backstop: whatever happens (knockback, dodges, low frame rate), stay inside the wall.
@@ -489,7 +580,7 @@ export function Player({ character }: PlayerProps) {
       b.setLinvel({ x: 0, y: 0, z: 0 }, true)
     }
 
-    if (vesper && a.aimHold > 0) {
+    if ((vesper || mage) && a.aimHold > 0) {
       camera.getWorldDirection(aimDir)
       facing.current = dampAngle(facing.current, Math.atan2(aimDir.x, aimDir.z), 25, dt) // strafe while shooting
     } else if (moving && !attacking && !dodging && !slamming && !charging && !a.climbing) facing.current = dampAngle(facing.current, Math.atan2(move.x, move.z), PLAYER.turnRate, dt)
@@ -517,8 +608,10 @@ export function Player({ character }: PlayerProps) {
     anim.current.dodge = dodging ? a.dodgeT / D.duration : -1
     anim.current.shield = shielding
     anim.current.flip = a.flipT < V.flipTime ? a.flipT / V.flipTime : -1
+    anim.current.fly = a.flying
+    anim.current.cast = a.castT < MAGE.charm.castTime ? a.castT / MAGE.charm.castTime : -1
     if (a.aimHold <= 0) anim.current.aim = -1
-    else if (anim.current.aim > 0) anim.current.aim = Math.max(0, anim.current.aim - dt / V.fireRate)
+    else if (anim.current.aim > 0) anim.current.aim = Math.max(0, anim.current.aim - dt / (mage ? MAGE.fireRate : V.fireRate))
 
     // --- Supersprint energy trail: particles shed behind the body.
     if (runtime.sprinting && hSpeed > 2) {
