@@ -1,7 +1,6 @@
 import { Environment, Lightformer } from '@react-three/drei'
 import { Ground } from './Ground'
 import { Forest } from './Forest'
-import { DataBlocks } from './DataBlocks'
 import { DataTower } from './DataTower'
 import { Structures } from './Structures'
 import { Mountains } from './Mountains'
@@ -45,7 +44,6 @@ export function World() {
       <Atmosphere />
       <Pond />
       <Bamboo />
-      <DataBlocks />
       <Structures />
       <DataTower />
       <ArenaWall />

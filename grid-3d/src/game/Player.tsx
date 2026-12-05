@@ -65,6 +65,7 @@ interface AbilityTimers {
   chargeDir: THREE.Vector3
   // Nethmi
   charmCD: number
+  sandCD: number
   castT: number // time since Charm was cast; Infinity = not casting
   flying: boolean
 }
@@ -101,6 +102,7 @@ function hudSnapshot(a: AbilityTimers, character: CharacterId): HudSync {
       sprinting: runtime.sprinting,
       abilities: {
         bolts: { active: a.aimHold > 0, cooldown: 0, label: e < M.boltCost ? 'NO ENERGY' : a.aimHold > 0 ? 'CASTING' : 'READY' },
+        sand: { active: false, cooldown: round2(a.sandCD / M.sand.cooldown), label: a.sandCD > 0 ? `${Math.ceil(a.sandCD)}s` : e < M.sand.cost ? 'NO ENERGY' : 'READY' },
         charm: { active: casting, cooldown: casting ? 0 : round2(a.charmCD / M.charm.cooldown), label: casting ? 'CHARM' : a.charmCD > 0 ? `${Math.ceil(a.charmCD)}s` : e < M.charm.cost ? 'NO ENERGY' : 'READY' },
         wings: { active: a.flying, cooldown: 0, label: a.flying ? 'FLYING' : e <= M.fly.minEnergy ? 'NO ENERGY' : 'HOLD' },
       },
@@ -183,7 +185,7 @@ export function Player({ character }: PlayerProps) {
     sprintCD: 0, tripCD: 0, regenDelay: 0, hudTimer: 0, netTimer: 0, splashT: 0,
     fireCD: 0, aimHold: 0, airJumps: 1, flipT: Infinity, climbing: false, mantleT: 0,
     slamT: Infinity, slamCD: 0, chargeT: Infinity, chargeCD: 0, chargeId: 0, chargeDir: new THREE.Vector3(),
-    charmCD: 0, castT: Infinity, flying: false,
+    charmCD: 0, sandCD: 0, castT: Infinity, flying: false,
   })
   // Online: spread players over a few spawn points.
   const spawn = useMemo(() => (net.online ? PVP.spawns[Math.floor(Math.random() * PVP.spawns.length)] : SPAWN), [])
@@ -211,6 +213,7 @@ export function Player({ character }: PlayerProps) {
     runtime.tower.progress = 0
     runtime.player.shield = false
     runtime.player.charm.until = 0
+    runtime.player.blind.until = 0
     resetDarts()
     sfx.respawn()
     return () => sfx.shield(false)
@@ -245,6 +248,7 @@ export function Player({ character }: PlayerProps) {
     a.slamCD = Math.max(0, a.slamCD - dt)
     a.chargeCD = Math.max(0, a.chargeCD - dt)
     a.charmCD = Math.max(0, a.charmCD - dt)
+    a.sandCD = Math.max(0, a.sandCD - dt)
     a.castT += dt
 
     // Charmed by an enemy Nethmi (online): no attacks or abilities, and we drift toward her.
@@ -426,7 +430,45 @@ export function Player({ character }: PlayerProps) {
     // --- Nethmi: arcane bolts (hold left click) and Charm (Q).
     if (mage) {
       if (k.held.has('Mouse0') && a.fireCD === 0 && runtime.energy >= MAGE.boltCost) shoot('bolt', MAGE.boltCost, MAGE.fireRate)
+      if (pressed('Mouse2') && a.sandCD === 0 && runtime.energy >= MAGE.sand.cost) throwSand()
       if (pressed('KeyQ') && a.charmCD === 0 && runtime.energy >= MAGE.charm.cost) castCharm()
+    }
+
+    /** Facing for a cone cast (steering, else camera), and a test for points inside that cone. */
+    function aimCone(range: number, arc: number) {
+      const f = facing.current = moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z)
+      const fx = Math.sin(f), fz = Math.cos(f), minDot = Math.cos(arc / 2)
+      const inCone = (p: THREE.Vector3) => {
+        const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz)
+        return d <= range && Math.abs(p.y - pos.y) < 4 && (d < 1e-3 || (dx * fx + dz * fz) / d >= minDot)
+      }
+      return { f, inCone }
+    }
+
+    /** Sand: a fistful in the face. Drones in the cone are stunned; enemy players are blinded. */
+    function throwSand() {
+      const S = MAGE.sand
+      runtime.energy -= S.cost
+      a.regenDelay = E.regenDelay
+      a.sandCD = S.cooldown
+      const { f, inCone } = aimCone(S.range, S.arc)
+      for (const e of runtime.enemies) {
+        if (!e.alive || e.boss || e.charm > 0 || !inCone(e.pos)) continue
+        e.stun = Math.max(e.stun, S.droneStun)
+        e.mode = 'move'
+        burst(e.pos, FX_COLORS.sand, 14, 3)
+      }
+      for (const r of enemies()) {
+        if (!inCone(r.pos)) continue
+        send({ t: 'blind', to: r.id, d: S.blind })
+        burst(r.pos, FX_COLORS.sand, 14, 3)
+      }
+      for (let i = 0; i < 30; i++) { // a spray of grit along the cone
+        const ang = f + (Math.random() - 0.5) * S.arc
+        tmp2.set(Math.sin(ang) * S.range * 2, Math.random() * 2, Math.cos(ang) * S.range * 2)
+        emit(pos, tmp2, 0.4, FX_COLORS.sand, 0.08, 1)
+      }
+      sfx.dodge()
     }
 
     /** Fire a dart or bolt through the crosshair, from the right wrist / staff. */
@@ -461,12 +503,7 @@ export function Player({ character }: PlayerProps) {
       a.charmCD = C.cooldown
       a.castT = 0
       a.swingT = Infinity
-      const f = facing.current = moving ? Math.atan2(move.x, move.z) : Math.atan2(fwd.x, fwd.z)
-      const fx = Math.sin(f), fz = Math.cos(f), minDot = Math.cos(C.arc / 2)
-      const inCone = (p: THREE.Vector3) => {
-        const dx = p.x - pos.x, dz = p.z - pos.z, d = Math.hypot(dx, dz)
-        return d <= C.range && Math.abs(p.y - pos.y) < 4 && (d < 1e-3 || (dx * fx + dz * fz) / d >= minDot)
-      }
+      const { f, inCone } = aimCone(C.range, C.arc)
       let n = 0
       for (const e of runtime.enemies) {
         if (!e.alive || e.boss || !inCone(e.pos)) continue

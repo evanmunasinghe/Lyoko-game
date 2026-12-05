@@ -210,7 +210,7 @@ export const VESPER = {
   mantle: { up: 5, forward: 4 },
 } as const
 
-/** Nethmi, the wing mage: arcane bolts, Charm, and wings (hold Space in the air; flapping drains energy). */
+/** Nethmi, the wing mage: arcane bolts, sand throw, Charm, and wings (hold Space in the air; flapping drains energy). */
 export const MAGE = {
   bolt: { duration: 0, hitStart: 0, hitEnd: 0, chainAt: 0, lunge: 0, range: 0, arc: 0, damage: 1.5, knock: 6, stun: 0.35, hitStop: 0.04, shake: 0.15 } as AttackDef,
   fireRate: 0.35,
@@ -218,6 +218,7 @@ export const MAGE = {
   boltSpeed: 32,
   boltLife: 1.4,
   charm: { cost: 30, cooldown: 10, range: 12, arc: Math.PI / 2, droneTime: 6, pvpTime: 3, castTime: 0.5, pull: 0.6 },
+  sand: { cost: 20, cooldown: 7, range: 6, arc: Math.PI / 2, blind: 1, droneStun: 1 }, // RMB: blinds players, stuns drones
   fly: { lift: 6, drain: 22, minEnergy: 5, glideFall: 2, maxHeight: 18, airSpeed: 1.15 },
 } as const
 
@@ -249,8 +250,8 @@ export const CHARACTERS = {
   mage: {
     name: 'Nethmi',
     title: 'Wing Mage',
-    blurb: ['Arcane bolts: heavy ranged magic', 'Charm: enemies fight for you', 'Wings: hold Space to fly (drains energy)'],
-    slots: [['bolts', 'LMB', 'Bolts'], ['charm', 'Q', 'Charm'], ['wings', 'Space', 'Wings']],
-    controls: [['Left click (hold)', 'Arcane bolts, aim with the crosshair'], ['Q', 'Charm enemies in front'], ['Space (hold in air)', 'Fly: drains energy; let go to glide'], ['Shift', 'Sprint (hold)']],
+    blurb: ['Arcane bolts: heavy ranged magic', 'Sand: blinds close foes for 1s', 'Charm: enemies fight for you', 'Wings: hold Space to fly (drains energy)'],
+    slots: [['bolts', 'LMB', 'Bolts'], ['sand', 'RMB', 'Sand'], ['charm', 'Q', 'Charm'], ['wings', 'Space', 'Wings']],
+    controls: [['Left click (hold)', 'Arcane bolts, aim with the crosshair'], ['Right click', 'Throw sand: blinds foes in front for 1s'], ['Q', 'Charm enemies in front'], ['Space (hold in air)', 'Fly: drains energy; let go to glide'], ['Shift', 'Sprint (hold)']],
   },
 } as const
