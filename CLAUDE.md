@@ -1,6 +1,7 @@
 # Curse of the Hungry: agent map
 
 Read this before searching. Jump straight to the file listed for the task.
+Deeper docs: `docs/` (architecture, networking, characters, world, deploy). Read only the one you need.
 
 ## Layout
 - Game: `grid-3d/`. Vite + React Three Fiber + Rapier, TypeScript, ~8k LOC.
