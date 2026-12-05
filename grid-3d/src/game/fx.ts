@@ -33,6 +33,7 @@ export const FX_COLORS = {
   virus: hdr('#ff3a3a', 3),
   dart: hdr(PALETTE.amber, 4),
   charm: hdr('#ff6fd8', 4),
+  sand: hdr('#d9b77a', 2),
   water: new THREE.Color('#9fc4d6'),
 } as const
 

@@ -173,6 +173,14 @@ function onMessage(m: any): void {
       sfx.shield(false)
       break
     }
+    case 'blind': { // Nethmi's sand: a second of not seeing anything
+      const pl = runtime.player
+      if (m.to !== net.id || store.phase !== 'playing' || pl.invuln > 0) break
+      if (pl.shield) { burst(pl.pos, FX_COLORS.dart, 12, 5); sfx.block(); break }
+      pl.blind.until = performance.now() + Math.min(2, Number(m.d) || 0) * 1000
+      burst(pl.pos, FX_COLORS.sand, 16, 3)
+      break
+    }
     case 'event':
       setEvent(m.event, m.now)
       if (m.relics) net.relics = m.relics.map((r: { kind: RelicKind; readyAt: number }) => ({ kind: r.kind, readyAt: Date.now() + (r.readyAt - m.now) }))

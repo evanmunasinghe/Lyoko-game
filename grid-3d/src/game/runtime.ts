@@ -44,6 +44,7 @@ export const runtime = {
     invuln: 0, // seconds of invulnerability left (dodge, after being hit)
     interact: false, // E held
     shield: false, // Vesper's shield is up
+    blind: { until: 0 }, // online: sand in the eyes (Nethmi) until performance.now() > until
     charm: { until: 0, from: 0 }, // online: charmed by player `from` until performance.now() > until
   },
   tower: {

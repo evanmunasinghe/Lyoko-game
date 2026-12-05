@@ -273,6 +273,12 @@ kbd {
 .overlay .char-card--vesper { --accent: var(--ember); }
 .overlay .char-card--brute { --accent: #d9a05a; }
 .overlay .char-card--mage { --accent: #d77dff; }
+.blind-overlay {
+  position: fixed; inset: 0; pointer-events: none; z-index: 5;
+  background: radial-gradient(circle, rgba(120, 92, 50, 0.9), rgba(60, 42, 18, 0.98));
+  animation: blind-fade 1s ease-in forwards;
+}
+@keyframes blind-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 .charmed-banner { background: rgba(140, 20, 110, 0.75); border-color: #ff4fd0; }
 @media (max-width: 720px) { .char-select { grid-template-columns: 1fr; } }
 

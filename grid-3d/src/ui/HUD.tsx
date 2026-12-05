@@ -77,6 +77,7 @@ function OnlineStatus() {
           {RELICS.kinds[buff].name} <b>{Math.ceil((runtime.buff.until - performance.now()) / 1000)}s</b>
         </div>
       )}
+      {performance.now() < runtime.player.blind.until && <div className="blind-overlay" key={runtime.player.blind.until} />}
       {performance.now() < runtime.player.charm.until && <div className="hunted-banner charmed-banner">♥ CHARMED · you can't attack</div>}
       {me && me.streak >= BOUNTY.streak && <div className="hunted-banner">☠ YOU ARE HUNTED · {me.streak} streak · bounty +{BOUNTY.points}</div>}
     </div>
