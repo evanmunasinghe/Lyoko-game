@@ -22,8 +22,9 @@
 | 🗡️ | **Susantha** · *Digital Samurai* | Fast melee | 3-hit katana combo · dodge with i-frames · **Triplicate**: two fighting clones |
 | 🛡️ | **Mahinda** · *Signal Scout* | Ranged and mobile | Wrist darts · energy shield · wall climb and double jump |
 | 👊 | **Bhima** · *Iron Brawler* | Heavy tank (140 HP) | Gauntlet combo · **Ground Slam** knocks back everyone near you · **Charge** rams the first enemy in your path |
+| 🪽 | **Nethmi** · *Wing Mage* | Ranged caster, flies | Arcane bolts · **Sand** blinds close foes for 1s · **Charm** turns enemies to your side · hold Space to fly |
 
-Died? On the death screen, press **1 / 2 / 3** to come back as a different fighter.
+Died? On the death screen, press **1 / 2 / 3 / 4** to come back as a different fighter.
 
 ## 🌑 Online PvP
 

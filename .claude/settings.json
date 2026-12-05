@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(grid-3d/node_modules/**)",
+      "Read(grid-3d/dist/**)",
+      "Read(grid-3d/package-lock.json)",
+      "Read(grid-3d/tsconfig.tsbuildinfo)",
+      "Read(grid-3d/public/**)"
+    ]
+  }
+}
